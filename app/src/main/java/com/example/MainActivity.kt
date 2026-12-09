@@ -36,9 +36,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.design.MinimalTheme
+import com.example.core.preferences.MinimalPreferences
 import com.example.core.preferences.MinimalThemeMode
+import com.example.core.preferences.NavigationBarPreference
 import com.example.features.appdrawer.AppDrawerScreen
 import com.example.features.charging.ChargingStudioScreen
 import com.example.features.home.HomeScreen
@@ -51,6 +55,10 @@ import com.example.features.settings.SettingsDashboardScreen
 import com.example.features.vault.PrivateVaultScreen
 import com.example.features.widgets.WidgetManagerScreen
 import com.example.platform.battery.BatteryMonitor
+import com.example.platform.navigation.MinimalGesturePillBar
+import com.example.platform.navigation.MinimalNavigationAccessibilityService
+import com.example.platform.navigation.OsNavigationMode
+import com.example.platform.navigation.SystemNavigationHelper
 import com.example.platform.packages.DefaultLauncherHelper
 import com.example.platform.widgets.WidgetProviderOption
 
@@ -107,6 +115,13 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
 
+            LaunchedEffect(
+                state.preferences.navigationMode,
+                state.preferences.hideSystemNavBarInGestureMode
+            ) {
+                applySystemNavBarVisibility(state.preferences)
+            }
+
             MinimalTheme(preferences = state.preferences) {
                 MinimalLauncherApp(
                     viewModel = viewModel,
@@ -129,6 +144,30 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.onActivityResumed()
+        applySystemNavBarVisibility(viewModel.uiState.value.preferences)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applySystemNavBarVisibility(viewModel.uiState.value.preferences)
+        }
+    }
+
+    private fun applySystemNavBarVisibility(prefs: MinimalPreferences) {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        val osIsNotGestures = SystemNavigationHelper.detectOsNavigationMode(this) != OsNavigationMode.GESTURES
+        val shouldHideForcedNavBar =
+            prefs.navigationMode == NavigationBarPreference.GESTURES &&
+                prefs.hideSystemNavBarInGestureMode &&
+                osIsNotGestures
+        if (shouldHideForcedNavBar) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.navigationBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+        }
     }
 
     override fun onStop() {
@@ -415,6 +454,33 @@ private fun MinimalLauncherApp(
                     onBack = viewModel::navigateBackToHome
                 )
             }
+        }
+
+        // When MINIMAL hides an OEM-forced 3-button bar in Gestures mode (e.g., Xiaomi MIUI/HyperOS),
+        // render a sleek bottom gesture pill for smooth Home / App Drawer / Recents swipes.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val showMinimalPill = state.preferences.navigationMode == NavigationBarPreference.GESTURES &&
+            state.preferences.hideSystemNavBarInGestureMode &&
+            SystemNavigationHelper.detectOsNavigationMode(context) != OsNavigationMode.GESTURES
+        if (showMinimalPill) {
+            MinimalGesturePillBar(
+                isOnHome = state.destination is LauncherDestination.Home,
+                hapticsEnabled = state.preferences.hapticsEnabled,
+                onSwipeUpHomeOrDrawer = {
+                    if (state.destination is LauncherDestination.Home) {
+                        viewModel.navigateTo(LauncherDestination.AppDrawer())
+                    } else {
+                        viewModel.navigateBackToHome()
+                    }
+                },
+                onSwipeUpHoldRecents = {
+                    val triggered = MinimalNavigationAccessibilityService.performRecentsAction()
+                    if (!triggered) {
+                        viewModel.showStatus("Enable Minimal Navigation Gestures in Settings → Gestures & Navigation for Recents")
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
 
         SnackbarHost(

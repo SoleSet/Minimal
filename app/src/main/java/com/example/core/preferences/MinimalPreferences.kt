@@ -66,6 +66,11 @@ enum class GestureAction(val displayName: String) {
     EXPAND_QUICK_SETTINGS("System Quick Settings")
 }
 
+enum class NavigationBarPreference(val displayName: String) {
+    GESTURES("Gestures"),
+    BUTTONS("Buttons")
+}
+
 enum class WallpaperPreset(val displayName: String) {
     PURE_BLACK("Pure Black AMOLED"),
     OBSIDIAN_GRID("Obsidian Grid"),
@@ -143,7 +148,11 @@ data class MinimalPreferences(
     val fontWeight: MinimalFontWeightOption = MinimalFontWeightOption.REGULAR,
     val letterSpacingEm: Float = 0.0f,
 
-    // 5. Gestures
+    // 5. Gestures & System Navigation
+    val navigationMode: NavigationBarPreference = NavigationBarPreference.GESTURES,
+    val mirrorNavButtons: Boolean = false,
+    val hideSystemNavBarInGestureMode: Boolean = true,
+    val enableSystemWideEdgeGestures: Boolean = true,
     val swipeUpAction: GestureAction = GestureAction.OPEN_APP_DRAWER,
     val swipeDownAction: GestureAction = GestureAction.OPEN_SEARCH,
     val doubleTapAction: GestureAction = GestureAction.OPEN_CHARGING_STUDIO,
@@ -212,6 +221,10 @@ object MinimalBackupCodec {
             "fontScale" to prefs.fontScale,
             "fontWeight" to prefs.fontWeight.name,
             "letterSpacingEm" to prefs.letterSpacingEm,
+            "navigationMode" to prefs.navigationMode.name,
+            "mirrorNavButtons" to prefs.mirrorNavButtons,
+            "hideSystemNavBarInGestureMode" to prefs.hideSystemNavBarInGestureMode,
+            "enableSystemWideEdgeGestures" to prefs.enableSystemWideEdgeGestures,
             "swipeUpAction" to prefs.swipeUpAction.name,
             "swipeDownAction" to prefs.swipeDownAction.name,
             "doubleTapAction" to prefs.doubleTapAction.name,
@@ -306,6 +319,10 @@ object MinimalBackupCodec {
             fontScale = optFloat("fontScale", d.fontScale, 0.85f, 1.3f),
             fontWeight = optEnum("fontWeight", d.fontWeight, MinimalFontWeightOption.entries.toTypedArray()),
             letterSpacingEm = optFloat("letterSpacingEm", d.letterSpacingEm, -0.04f, 0.12f),
+            navigationMode = optEnum("navigationMode", d.navigationMode, NavigationBarPreference.entries.toTypedArray()),
+            mirrorNavButtons = optBool("mirrorNavButtons", d.mirrorNavButtons),
+            hideSystemNavBarInGestureMode = optBool("hideSystemNavBarInGestureMode", d.hideSystemNavBarInGestureMode),
+            enableSystemWideEdgeGestures = optBool("enableSystemWideEdgeGestures", d.enableSystemWideEdgeGestures),
             swipeUpAction = optEnum("swipeUpAction", d.swipeUpAction, GestureAction.entries.toTypedArray()),
             swipeDownAction = optEnum("swipeDownAction", d.swipeDownAction, GestureAction.entries.toTypedArray()),
             doubleTapAction = optEnum("doubleTapAction", d.doubleTapAction, GestureAction.entries.toTypedArray()),

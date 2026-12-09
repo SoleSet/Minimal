@@ -28,6 +28,7 @@
         android:name=".MinimalApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -65,6 +66,20 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+        </service>
+
+        <!-- Optional Privacy-First Navigation Gesture Service (Inactive until user enables in Accessibility) -->
+        <service
+            android:name=".platform.navigation.MinimalNavigationAccessibilityService"
+            android:exported="true"
+            android:label="@string/navigation_assist_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/minimal_navigation_accessibility_config" />
         </service>
 
         <!-- Built-in Minimalist Clock & Battery Home Screen Widget -->

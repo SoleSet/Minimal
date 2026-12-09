@@ -581,6 +581,13 @@ fun SettingsSectionDetailHost(
             }
 
             SettingsSection.GESTURES -> {
+                com.example.platform.navigation.SystemNavigationPickerSection(
+                    prefs = prefs,
+                    onUpdatePreferences = onUpdatePreferences,
+                    onShowMessage = onShowMessage
+                )
+                HorizontalDivider(color = extended.hairline)
+                SettingHeader("HOME SCREEN SWIPE SHORTCUTS")
                 Text(
                     text = "Edge gestures (left/right back & bottom home bar) are automatically excluded so Android navigation never conflicts.",
                     style = MaterialTheme.typography.bodySmall,

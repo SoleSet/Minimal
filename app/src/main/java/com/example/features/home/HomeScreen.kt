@@ -879,7 +879,27 @@ private fun QuickCustomizationSheet(
                     }
                 }
                 listOf(
+                    com.example.core.preferences.NavigationBarPreference.GESTURES to "Gestures Nav",
+                    com.example.core.preferences.NavigationBarPreference.BUTTONS to "3-Button Nav"
+                ).forEach { (navMode, label) ->
+                    val active = preferences.navigationMode == navMode
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { onUpdatePreferences { it.copy(navigationMode = navMode) } }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                listOf(
                     IconStyleMode.MINIMAL_CUSTOM to "Custom Icons",
+                    IconStyleMode.ADAPTIVE_MONO to "Auto Minimal",
                     IconStyleMode.SYSTEM_MONOCHROME to "Mono Icons",
                     IconStyleMode.SYSTEM_ORIGINAL to "Color Icons"
                 ).forEach { (style, label) ->
@@ -898,7 +918,8 @@ private fun QuickCustomizationSheet(
                                     it.copy(
                                         iconStyleMode = style,
                                         selectedIconPackPackage = null,
-                                        monochromeIconTint = style == IconStyleMode.SYSTEM_MONOCHROME
+                                        monochromeIconTint = style == IconStyleMode.SYSTEM_MONOCHROME ||
+                                            style == IconStyleMode.ADAPTIVE_MONO
                                     )
                                 }
                             }

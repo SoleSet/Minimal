@@ -70,7 +70,7 @@ enum class SettingsSection(
     APPLICATIONS("03", "Applications", "Hidden apps, favorites & app indexing", Icons.Outlined.Apps),
     ICONS("04", "Icons", "Icon packs, shapes, monochrome tint & size", Icons.Outlined.Interests),
     TYPOGRAPHY("05", "Typography", "Custom fonts, scale, weight & letter spacing", Icons.Outlined.FormatSize),
-    GESTURES("06", "Gestures", "Swipes, double tap & long-press shortcuts", Icons.Outlined.Gesture),
+    GESTURES("06", "Gestures & Navigation", "Gestures or 3-Button bar, MIUI fix & swipes", Icons.Outlined.Gesture),
     WIDGETS("07", "Widgets", "AppWidgetHost manager & built-in widgets", Icons.Outlined.Widgets),
     NOTIFICATIONS("08", "Notifications", "Opt-in listener, badges & privacy mask", Icons.Outlined.Notifications),
     CHARGING_STUDIO("09", "Charging Studio", "Animations, speed, sound & haptics", Icons.Outlined.Bolt),

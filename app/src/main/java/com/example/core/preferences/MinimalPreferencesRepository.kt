@@ -54,6 +54,10 @@ class MinimalPreferencesRepository(private val context: Context) {
         val FONT_WEIGHT = stringPreferencesKey("font_weight")
         val LETTER_SPACING = floatPreferencesKey("letter_spacing")
 
+        val NAV_MODE = stringPreferencesKey("nav_mode")
+        val MIRROR_NAV_BUTTONS = booleanPreferencesKey("mirror_nav_buttons")
+        val HIDE_SYS_NAV_IN_GESTURE = booleanPreferencesKey("hide_sys_nav_in_gesture")
+        val ENABLE_SYS_EDGE_GESTURES = booleanPreferencesKey("enable_sys_edge_gestures")
         val SWIPE_UP = stringPreferencesKey("gesture_swipe_up")
         val SWIPE_DOWN = stringPreferencesKey("gesture_swipe_down")
         val DOUBLE_TAP = stringPreferencesKey("gesture_double_tap")
@@ -153,6 +157,10 @@ class MinimalPreferencesRepository(private val context: Context) {
             p[Keys.FONT_WEIGHT] = prefs.fontWeight.name
             p[Keys.LETTER_SPACING] = prefs.letterSpacingEm
 
+            p[Keys.NAV_MODE] = prefs.navigationMode.name
+            p[Keys.MIRROR_NAV_BUTTONS] = prefs.mirrorNavButtons
+            p[Keys.HIDE_SYS_NAV_IN_GESTURE] = prefs.hideSystemNavBarInGestureMode
+            p[Keys.ENABLE_SYS_EDGE_GESTURES] = prefs.enableSystemWideEdgeGestures
             p[Keys.SWIPE_UP] = prefs.swipeUpAction.name
             p[Keys.SWIPE_DOWN] = prefs.swipeDownAction.name
             p[Keys.DOUBLE_TAP] = prefs.doubleTapAction.name
@@ -225,6 +233,10 @@ class MinimalPreferencesRepository(private val context: Context) {
             fontWeight = readEnum(Keys.FONT_WEIGHT, d.fontWeight, MinimalFontWeightOption.entries),
             letterSpacingEm = p[Keys.LETTER_SPACING] ?: d.letterSpacingEm,
 
+            navigationMode = readEnum(Keys.NAV_MODE, d.navigationMode, NavigationBarPreference.entries),
+            mirrorNavButtons = p[Keys.MIRROR_NAV_BUTTONS] ?: d.mirrorNavButtons,
+            hideSystemNavBarInGestureMode = p[Keys.HIDE_SYS_NAV_IN_GESTURE] ?: d.hideSystemNavBarInGestureMode,
+            enableSystemWideEdgeGestures = p[Keys.ENABLE_SYS_EDGE_GESTURES] ?: d.enableSystemWideEdgeGestures,
             swipeUpAction = readEnum(Keys.SWIPE_UP, d.swipeUpAction, GestureAction.entries),
             swipeDownAction = readEnum(Keys.SWIPE_DOWN, d.swipeDownAction, GestureAction.entries),
             doubleTapAction = readEnum(Keys.DOUBLE_TAP, d.doubleTapAction, GestureAction.entries),

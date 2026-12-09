@@ -16,4 +16,6 @@
     <string name="lockscreen_companion_title">Lock-Screen &amp; AOD</string>
     <string name="notification_hub_title">Notifications</string>
     <string name="widget_manager_title">Widgets</string>
+    <string name="navigation_assist_label">Minimal Navigation Gestures</string>
+    <string name="navigation_assist_description">Optional gesture navigation helper for Back, Home, and Recents on devices that lock third-party launchers to 3-button mode. Never reads screen content.</string>
 </resources>

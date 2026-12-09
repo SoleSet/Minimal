@@ -30,14 +30,52 @@ jobs:
             base64 --decode debug.keystore.base64 > debug.keystore
           fi
 
+      - name: Cache Robolectric Android 16 SDK jar
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-sdk36-16-robolectric-13921718-i7
+
+      - name: Pre-fetch Robolectric SDK 36 jar (avoid Maven Central 429)
+        run: |
+          ROBO_DIR="$HOME/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7"
+          ROBO_JAR="$ROBO_DIR/android-all-instrumented-16-robolectric-13921718-i7.jar"
+          mkdir -p "$ROBO_DIR"
+          if [ ! -s "$ROBO_JAR" ]; then
+            curl -fSL --retry 5 --retry-delay 5 --retry-all-errors \
+              "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7/android-all-instrumented-16-robolectric-13921718-i7.jar" \
+              -o "$ROBO_JAR" || \
+            curl -fSL --retry 5 --retry-delay 5 --retry-all-errors \
+              -A "Minimal-Android-CI/1.0" \
+              "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7/android-all-instrumented-16-robolectric-13921718-i7.jar" \
+              -o "$ROBO_JAR" || true
+          fi
+          if [ -s "$ROBO_JAR" ]; then
+            echo "ROBO_TOOL_OPTS=-Drobolectric.offline=true -Drobolectric.dependency.dir=$ROBO_DIR" >> "$GITHUB_ENV"
+          else
+            echo "ROBO_TOOL_OPTS=-Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2" >> "$GITHUB_ENV"
+          fi
+
       - name: Run Unit & Robolectric Tests
+        env:
+          JAVA_TOOL_OPTIONS: ${{ env.ROBO_TOOL_OPTS }}
         run: |
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
-            ./gradlew :app:testDebugUnitTest
+            ./gradlew :app:testDebugUnitTest --stacktrace
           else
-            gradle :app:testDebugUnitTest
+            gradle :app:testDebugUnitTest --stacktrace
           fi
+
+      - name: Print Test Failure Details
+        if: failure()
+        run: |
+          for f in app/build/test-results/testDebugUnitTest/*.xml; do
+            if grep -qE 'failures="[1-9]|errors="[1-9]' "$f" 2>/dev/null; then
+              echo "=== $f ==="
+              cat "$f"
+            fi
+          done
 
       - name: Build Debug APK
         run: |

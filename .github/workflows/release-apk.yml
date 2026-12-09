@@ -2,6 +2,7 @@ name: Build & Publish Release APK
 
 on:
   push:
+    branches: [ main ]
     tags:
       - 'v*'
   workflow_dispatch:
@@ -71,15 +72,25 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ github.event.inputs.release_tag }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then
             TAG="$INPUT_TAG"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v1.0.0"
           fi
           echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
           APK_SRC=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
           cp "$APK_SRC" "Minimal-${TAG}-release.apk"
           echo "APK_FILE=Minimal-${TAG}-release.apk" >> "$GITHUB_ENV"
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: minimal-release-apk
+          path: Minimal-*-release.apk
 
       - name: Publish GitHub Release with APK
         env:

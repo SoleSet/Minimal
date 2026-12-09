@@ -788,7 +788,7 @@ private fun VerticalLiquidChargingVisual(
                         val frac = s / steps.toFloat()
                         val x = pad + innerW * frac
                         val y = baseFluidTopY - 2.dp.toPx() +
-                            sin((frac * 2f * PI + wavePhase + 1.4f).toDouble()).toFloat() * waveAmp
+                            sin(frac * 2f * PI + wavePhase + 1.4f).toFloat() * waveAmp
                         lineTo(x, y)
                     }
                     lineTo(pad + innerW, pad + innerH)
@@ -807,7 +807,7 @@ private fun VerticalLiquidChargingVisual(
                         val frac = s / steps.toFloat()
                         val x = pad + innerW * frac
                         val y = baseFluidTopY +
-                            sin((frac * 2f * PI - wavePhase).toDouble()).toFloat() * waveAmp
+                            sin(frac * 2f * PI - wavePhase).toFloat() * waveAmp
                         lineTo(x, y)
                     }
                     lineTo(pad + innerW, pad + innerH)

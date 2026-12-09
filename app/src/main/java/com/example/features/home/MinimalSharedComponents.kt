@@ -48,7 +48,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Shortcut
+import androidx.compose.material.icons.automirrored.outlined.Shortcut
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -884,7 +884,7 @@ fun AppContextMenuSheet(
                 )
                 shortcuts.forEach { shortcut ->
                     ContextMenuActionRow(
-                        icon = Icons.Outlined.Shortcut,
+                        icon = Icons.AutoMirrored.Outlined.Shortcut,
                         label = shortcut.shortLabel,
                         onClick = {
                             onLaunchShortcut(shortcut)

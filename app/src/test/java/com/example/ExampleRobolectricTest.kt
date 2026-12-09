@@ -136,18 +136,23 @@ class ExampleRobolectricTest {
             voltageVolts = 4.18f,
             estimatedWatts = 18.0f
         )
+        val testPrefs = MinimalPreferences(
+            chargingVibrationEnabled = false,
+            chargingSoundEnabled = false
+        )
 
+        composeTestRule.mainClock.autoAdvance = false
         composeTestRule.setContent {
-            MinimalTheme(preferences = MinimalPreferences()) {
+            MinimalTheme(preferences = testPrefs) {
                 ChargingStudioScreen(
                     telemetry = telemetry,
-                    preferences = MinimalPreferences(),
+                    preferences = testPrefs,
                     onUpdatePreferences = {},
                     onBack = {}
                 )
             }
         }
-        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(1500L)
         composeTestRule.onNodeWithTag("charging_studio_screen").assertIsDisplayed()
         composeTestRule.onNodeWithText("84%").assertIsDisplayed()
         composeTestRule.onNodeWithTag("charging_style_circular").assertIsDisplayed()

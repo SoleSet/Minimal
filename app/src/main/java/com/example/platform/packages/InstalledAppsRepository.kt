@@ -332,7 +332,7 @@ class InstalledAppsRepository(private val context: Context) {
                 val cls = ri.activityInfo?.name ?: continue
                 if (pkg == myPkg) continue
                 val key = buildComponentKey(pkg, cls, isWorkProfile = false, isPrivateSpace = false)
-                val label = ri.loadLabel(packageManager)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+                val label = ri.loadLabel(packageManager).toString().takeIf { it.isNotBlank() } ?: pkg
                 val installedAt = runCatching {
                     packageManager.getPackageInfo(pkg, 0).firstInstallTime
                 }.getOrDefault(0L)
@@ -384,7 +384,7 @@ class InstalledAppsRepository(private val context: Context) {
             for (ri in resolved) {
                 val pkg = ri.activityInfo?.packageName ?: continue
                 if (!seen.containsKey(pkg)) {
-                    val label = ri.loadLabel(packageManager)?.toString() ?: pkg
+                    val label = ri.loadLabel(packageManager).toString().takeIf { it.isNotBlank() } ?: pkg
                     seen[pkg] = IconPackInfo(pkg, label)
                 }
             }

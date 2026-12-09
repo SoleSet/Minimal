@@ -19,7 +19,8 @@ data class InstalledApp(
     val isInPrivateVault: Boolean = false,
     val launchCount: Int = 0,
     val lastLaunchedAt: Long = 0L,
-    val customIconKey: String? = null
+    val customIconKey: String? = null,
+    val appCategory: Int = -1
 ) {
     val componentName: ComponentName
         get() = ComponentName(packageName, className)
@@ -35,6 +36,7 @@ data class PrivateSpaceStatus(
     val isSupportedByOs: Boolean = false,
     val hasSystemPrivateProfile: Boolean = false,
     val isSystemPrivateLocked: Boolean = true,
+    val isUnlocking: Boolean = false,
     val privateUserHandle: UserHandle? = null
 )
 

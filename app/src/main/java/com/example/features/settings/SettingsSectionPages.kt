@@ -95,13 +95,23 @@ fun SettingsSectionDetailHost(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            onUpdatePreferences {
-                it.copy(
-                    wallpaperPreset = WallpaperPreset.CUSTOM_PHOTO,
-                    customWallpaperUri = uri.toString()
+            scope.launch {
+                val persisted = com.example.platform.wallpaper.MinimalWallpaperHelper.persistPickedWallpaper(
+                    context = context,
+                    sourceUri = uri
                 )
+                if (persisted != null) {
+                    onUpdatePreferences {
+                        it.copy(
+                            wallpaperPreset = WallpaperPreset.CUSTOM_PHOTO,
+                            customWallpaperUri = persisted
+                        )
+                    }
+                    onShowMessage("Custom wallpaper updated")
+                } else {
+                    onShowMessage("Could not load selected image")
+                }
             }
-            onShowMessage("Custom wallpaper updated")
         }
     }
 
@@ -188,15 +198,108 @@ fun SettingsSectionDetailHost(
                     }
                 }
 
-                SettingHeader("WALLPAPER")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WallpaperPreset.entries.filter { it != WallpaperPreset.CUSTOM_PHOTO }.forEach { wp ->
-                        SettingChip(wp.displayName, prefs.wallpaperPreset == wp) {
-                            onUpdatePreferences { it.copy(wallpaperPreset = wp) }
+                SettingHeader("WALLPAPER GALLERY")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    WallpaperPreset.entries.forEach { wp ->
+                        val selected = prefs.wallpaperPreset == wp
+                        val isCustom = wp == WallpaperPreset.CUSTOM_PHOTO
+                        val cardPrefs = remember(wp, prefs.accentPreset, prefs.customWallpaperUri) {
+                            prefs.copy(
+                                wallpaperPreset = wp,
+                                wallpaperDimAlpha = 0.12f
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(width = 96.dp, height = 128.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(
+                                    width = if (selected) 2.dp else 0.75.dp,
+                                    color = if (selected) extended.signalAccent else extended.hairline,
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                .clickable {
+                                    if (isCustom) {
+                                        photoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    } else {
+                                        onUpdatePreferences { it.copy(wallpaperPreset = wp) }
+                                    }
+                                }
+                                .testTag("wallpaper_card_${wp.name.lowercase()}")
+                        ) {
+                            if (wp == WallpaperPreset.SYSTEM_LIVE) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                                colors = listOf(Color(0xFF1A1E2E), Color(0xFF0E0F14), Color(0xFF221A24))
+                                            )
+                                        )
+                                )
+                            } else {
+                                com.example.features.home.MinimalWallpaperLayer(
+                                    preferences = cardPrefs,
+                                    animateLiveWallpapers = false
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .background(Color.Black.copy(alpha = 0.72f))
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = if (isCustom) "Pick Photo" else wp.displayName.replace(" AMOLED", ""),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) extended.signalAccent else Color.White,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
-                    SettingChip("Pick Custom Photo", prefs.wallpaperPreset == WallpaperPreset.CUSTOM_PHOTO) {
-                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val ok = com.example.platform.wallpaper.MinimalWallpaperHelper.applyWallpaperToSystem(
+                                    context = context,
+                                    preferences = prefs,
+                                    flag = android.app.WallpaperManager.FLAG_SYSTEM
+                                )
+                                onShowMessage(if (ok) "Applied to Android Home wallpaper" else "Unable to apply system wallpaper")
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Apply Home Wall", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val ok = com.example.platform.wallpaper.MinimalWallpaperHelper.applyWallpaperToSystem(
+                                    context = context,
+                                    preferences = prefs,
+                                    flag = android.app.WallpaperManager.FLAG_SYSTEM or android.app.WallpaperManager.FLAG_LOCK
+                                )
+                                onShowMessage(if (ok) "Applied to Home & Lock screen" else "Unable to apply system wallpaper")
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Apply Both", maxLines = 1)
                     }
                 }
 
@@ -325,6 +428,53 @@ fun SettingsSectionDetailHost(
             }
 
             SettingsSection.ICONS -> {
+                SettingHeader("LIVE ICON SHOWCASE")
+                SettingCard {
+                    val previewShape = when (prefs.iconShape) {
+                        IconShapeOption.CIRCLE -> androidx.compose.foundation.shape.CircleShape
+                        IconShapeOption.ROUNDED_SQUARE -> RoundedCornerShape(8.dp)
+                        IconShapeOption.SQUIRCLE -> RoundedCornerShape(12.dp)
+                        IconShapeOption.NONE -> androidx.compose.foundation.shape.CircleShape
+                    }
+                    val showcaseIds = listOf(
+                        "whatsapp" to "WhatsApp",
+                        "game_freefire" to "Free Fire",
+                        "game_pubg" to "PUBG",
+                        "game_cod" to "COD",
+                        "spotify" to "Spotify",
+                        "instagram" to "Insta"
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        showcaseIds.forEach { (id, label) ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                com.example.core.design.MinimalCustomIconBadge(
+                                    appLabel = label,
+                                    glyph = com.example.core.design.MinimalCustomIconCatalog.findById(id),
+                                    shape = previewShape,
+                                    iconSize = prefs.iconSizeDp.coerceIn(28, 44).dp
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = extended.mutedText,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "Every installed app & game auto-matches a bespoke emblem or adaptive monochrome logo. Long-press any app → Custom icon to make a custom badge or pick a gallery photo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extended.mutedText
+                    )
+                }
+
                 SettingHeader("MINIMAL ICON STYLE")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     com.example.core.preferences.IconStyleMode.entries.forEach { style ->
@@ -334,17 +484,13 @@ fun SettingsSectionDetailHost(
                                 it.copy(
                                     iconStyleMode = style,
                                     selectedIconPackPackage = null,
-                                    monochromeIconTint = style == com.example.core.preferences.IconStyleMode.SYSTEM_MONOCHROME
+                                    monochromeIconTint = style == com.example.core.preferences.IconStyleMode.SYSTEM_MONOCHROME ||
+                                        style == com.example.core.preferences.IconStyleMode.ADAPTIVE_MONO
                                 )
                             }
                         }
                     }
                 }
-                Text(
-                    text = "Long-press any app and choose Custom icon to pick a specific geometric symbol or letter badge.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = extended.mutedText
-                )
 
                 if (state.iconPacks.isNotEmpty()) {
                     SettingHeader("THIRD-PARTY ICON PACKS")

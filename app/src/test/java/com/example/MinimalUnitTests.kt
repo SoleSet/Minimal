@@ -155,4 +155,38 @@ class MinimalUnitTests {
         assertEquals(8.4f, parsed.estimatedWatts!!, 0.1f)
         assertEquals(25, parsed.estimatedMinutesToFull)
     }
+
+    @Test
+    fun `custom icon catalog auto-matches flagship games and apps accurately`() {
+        val catalog = com.example.core.design.MinimalCustomIconCatalog
+        assertEquals("game_freefire", catalog.resolveAutoGlyph(sampleApp("com.dts.freefiremax", "Free Fire MAX"))?.id)
+        assertEquals("game_pubg", catalog.resolveAutoGlyph(sampleApp("com.pubg.imobile", "BGMI"))?.id)
+        assertEquals("game_pubg", catalog.resolveAutoGlyph(sampleApp("com.tencent.ig", "PUBG MOBILE"))?.id)
+        assertEquals("game_cod", catalog.resolveAutoGlyph(sampleApp("com.activision.callofduty.shooter", "Call of Duty"))?.id)
+        assertEquals("whatsapp", catalog.resolveAutoGlyph(sampleApp("com.whatsapp", "WhatsApp"))?.id)
+        assertEquals("instagram", catalog.resolveAutoGlyph(sampleApp("com.instagram.android", "Instagram"))?.id)
+        assertEquals("youtube", catalog.resolveAutoGlyph(sampleApp("com.google.android.youtube", "YouTube"))?.id)
+        assertEquals("spotify", catalog.resolveAutoGlyph(sampleApp("com.spotify.music", "Spotify"))?.id)
+        assertEquals("ai_spark", catalog.resolveAutoGlyph(sampleApp("com.openai.chatgpt", "ChatGPT"))?.id)
+        assertEquals("upi_pay", catalog.resolveAutoGlyph(sampleApp("com.phonepe.app", "PhonePe"))?.id)
+        assertEquals("game_sandbox", catalog.resolveAutoGlyph(sampleApp("com.mojang.minecraftpe", "Minecraft"))?.id)
+        assertEquals("game_racing", catalog.resolveAutoGlyph(sampleApp("com.gameloft.android.asphalt9", "Asphalt Legends"))?.id)
+    }
+
+    @Test
+    fun `custom icon maker spec round-trips and smart monograms extract initials cleanly`() {
+        val spec = com.example.core.design.CustomIconMakerSpec(
+            glyphId = "game_cod",
+            customText = "COD",
+            frameStyle = com.example.core.design.MinimalIconFrameStyle.TACTICAL,
+            accent = com.example.core.design.MinimalIconAccent.SIGNAL_RED
+        )
+        val encoded = spec.encode()
+        val parsed = com.example.core.design.CustomIconMakerSpec.parse(encoded)
+        assertEquals(spec, parsed)
+
+        assertEquals("FF", com.example.core.design.MinimalCustomIconCatalog.smartMonogramText("Free Fire"))
+        assertEquals("WA", com.example.core.design.MinimalCustomIconCatalog.smartMonogramText("WhatsApp"))
+        assertEquals("C", com.example.core.design.MinimalCustomIconCatalog.smartMonogramText("Chrome"))
+    }
 }

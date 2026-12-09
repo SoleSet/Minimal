@@ -1,9 +1,18 @@
 package com.example.features.home
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +20,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +39,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,13 +64,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -208,11 +222,14 @@ fun HomeScreen(
     ) {
         MinimalWallpaperLayer(preferences = prefs)
 
-        // Normal Home Canvas (completely hides while holding A–Z on the side rail; stays visible on '#')
+        // Normal Home Canvas (smoothly scales & fades while holding A–Z on the side rail; stays visible on '#')
         AnimatedVisibility(
             visible = !isIsolatingLetter,
-            enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(90)),
+            enter = fadeIn(tween(180)) + scaleIn(
+                initialScale = 0.96f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f)
+            ),
+            exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.96f, animationSpec = tween(100)),
             modifier = Modifier.fillMaxSize()
         ) {
             Column(
@@ -335,8 +352,11 @@ fun HomeScreen(
         // Focused Center Stage: ONLY the currently held letter's apps appear in the middle
         AnimatedVisibility(
             visible = isIsolatingLetter,
-            enter = fadeIn(tween(100)),
-            exit = fadeOut(tween(80)),
+            enter = fadeIn(tween(120)) + scaleIn(
+                initialScale = 0.93f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 500f)
+            ),
+            exit = fadeOut(tween(90)) + scaleOut(targetScale = 0.95f, animationSpec = tween(90)),
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
@@ -425,13 +445,27 @@ private fun HomeAppRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 600f),
+        label = "home_app_press_scale"
+    )
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(RoundedCornerShape(12.dp))
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.foundation.LocalIndication.current,
                 onClick = onClick,
                 onLongClick = onLongClick
             )
@@ -464,7 +498,7 @@ private fun HomeAppRow(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun RecentAppsStrip(
     recentApps: List<InstalledApp>,
@@ -472,26 +506,65 @@ private fun RecentAppsStrip(
     onLongPressApp: (InstalledApp) -> Unit
 ) {
     val extended = LocalMinimalColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val visibleRecents = remember(recentApps) { recentApps.take(7) }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_recent_apps_grid")
+    ) {
         Text(
             text = "RECENT",
             fontFamily = extended.monoFontFamily,
             style = MaterialTheme.typography.labelSmall,
             color = extended.mutedText
         )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(recentApps, key = { "recent_${it.componentKey}" }) { app ->
-                Box(
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            visibleRecents.forEachIndexed { idx, app ->
+                val interactionSource = remember { MutableInteractionSource() }
+                val isPressed by interactionSource.collectIsPressedAsState()
+                val scale by animateFloatAsState(
+                    targetValue = if (isPressed) 0.94f else 1f,
+                    animationSpec = spring(dampingRatio = 0.65f, stiffness = 620f),
+                    label = "recent_chip_scale_${app.componentKey}"
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
                         .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                        .border(0.5.dp, extended.hairline, RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f))
+                        .border(
+                            width = 0.5.dp,
+                            color = if (idx == 0) extended.signalAccent.copy(alpha = 0.45f) else extended.hairline,
+                            shape = RoundedCornerShape(50)
+                        )
                         .combinedClickable(
+                            interactionSource = interactionSource,
+                            indication = androidx.compose.foundation.LocalIndication.current,
                             onClick = { onLaunchApp(app) },
                             onLongClick = { onLongPressApp(app) }
                         )
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                        .padding(horizontal = 13.dp, vertical = 7.dp)
+                        .testTag("recent_app_chip_${app.packageName}")
                 ) {
+                    if (idx == 0) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(extended.signalAccent)
+                        )
+                    }
                     Text(
                         text = app.displayLabel,
                         style = MaterialTheme.typography.labelLarge,
@@ -739,6 +812,29 @@ private fun QuickCustomizationSheet(
     onSetDefaultHome: () -> Unit
 ) {
     val extended = LocalMinimalColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val quickPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val persisted = com.example.platform.wallpaper.MinimalWallpaperHelper.persistPickedWallpaper(
+                    context = context,
+                    sourceUri = uri
+                )
+                if (persisted != null) {
+                    onUpdatePreferences {
+                        it.copy(
+                            wallpaperPreset = WallpaperPreset.CUSTOM_PHOTO,
+                            customWallpaperUri = persisted
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface
@@ -819,7 +915,10 @@ private fun QuickCustomizationSheet(
                     WallpaperPreset.PURE_BLACK to "No Wall",
                     WallpaperPreset.OBSIDIAN_GRID to "Grid",
                     WallpaperPreset.MONOCHROME_WAVE to "Wave",
-                    WallpaperPreset.LUNAR_ECLIPSE to "Eclipse"
+                    WallpaperPreset.LUNAR_ECLIPSE to "Eclipse",
+                    WallpaperPreset.KINETIC_MATRIX to "Matrix",
+                    WallpaperPreset.LIQUID_AURORA to "Aurora",
+                    WallpaperPreset.SYSTEM_LIVE to "System"
                 ).forEach { (wp, label) ->
                     val active = preferences.wallpaperPreset == wp
                     Box(
@@ -835,6 +934,30 @@ private fun QuickCustomizationSheet(
                             color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (preferences.wallpaperPreset == WallpaperPreset.CUSTOM_PHOTO) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        .clickable {
+                            quickPhotoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = "Photo",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (preferences.wallpaperPreset == WallpaperPreset.CUSTOM_PHOTO) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
                 }
             }
 

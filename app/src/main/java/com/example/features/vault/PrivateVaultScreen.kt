@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -482,6 +483,38 @@ fun PrivateVaultScreen(
                                     tint = extended.mutedText,
                                     modifier = Modifier.size(18.dp)
                                 )
+                            }
+                        }
+                    } else if (state.privateSpaceStatus.isUnlocking && filteredSystemPrivate.isEmpty()) {
+                        item(key = "sys_private_unlocking") {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(0.5.dp, extended.signalAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                                    .testTag("sys_private_unlocking_card")
+                            ) {
+                                CircularProgressIndicator(
+                                    color = extended.signalAccent,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Unlocking Android Private Space…",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Loading private profile apps as soon as Android unlocks",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = extended.mutedText
+                                    )
+                                }
                             }
                         }
                     } else if (state.privateSpaceStatus.isSystemPrivateLocked) {

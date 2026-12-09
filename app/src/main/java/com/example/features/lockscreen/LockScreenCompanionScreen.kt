@@ -108,51 +108,33 @@ fun LockScreenCompanionScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            onUpdatePreferences {
-                it.copy(
-                    wallpaperPreset = WallpaperPreset.CUSTOM_PHOTO,
-                    customWallpaperUri = uri.toString()
+            scope.launch {
+                val persisted = com.example.platform.wallpaper.MinimalWallpaperHelper.persistPickedWallpaper(
+                    context = context,
+                    sourceUri = uri
                 )
+                if (persisted != null) {
+                    onUpdatePreferences {
+                        it.copy(
+                            wallpaperPreset = WallpaperPreset.CUSTOM_PHOTO,
+                            customWallpaperUri = persisted
+                        )
+                    }
+                    onShowMessage("Custom wallpaper selected")
+                } else {
+                    onShowMessage("Could not load selected image")
+                }
             }
-            onShowMessage("Custom wallpaper selected")
         }
     }
 
     fun applyWallpaperToSystem(flag: Int, label: String) {
         scope.launch {
-            val success = withContext(Dispatchers.IO) {
-                runCatching {
-                    val wm = WallpaperManager.getInstance(context)
-                    val blackFallback = {
-                        Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
-                            eraseColor(AndroidColor.BLACK)
-                        }
-                    }
-                    val bitmap: Bitmap = when (preferences.wallpaperPreset) {
-                        WallpaperPreset.OBSIDIAN_GRID ->
-                            BitmapFactory.decodeResource(context.resources, R.drawable.img_wallpaper_obsidian_grid_1796552069609)
-                                ?: blackFallback()
-                        WallpaperPreset.MONOCHROME_WAVE ->
-                            BitmapFactory.decodeResource(context.resources, R.drawable.img_wallpaper_monochrome_wave_1796552069499)
-                                ?: blackFallback()
-                        WallpaperPreset.LUNAR_ECLIPSE ->
-                            BitmapFactory.decodeResource(context.resources, R.drawable.img_wallpaper_lunar_eclipse_1796552070873)
-                                ?: blackFallback()
-                        WallpaperPreset.CUSTOM_PHOTO -> {
-                            val uriStr = preferences.customWallpaperUri
-                            val decoded = if (!uriStr.isNullOrBlank()) {
-                                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
-                                    BitmapFactory.decodeStream(stream)
-                                }
-                            } else null
-                            decoded ?: blackFallback()
-                        }
-                        else -> blackFallback()
-                    }
-                    wm.setBitmap(bitmap, null, true, flag)
-                    true
-                }.getOrDefault(false)
-            }
+            val success = com.example.platform.wallpaper.MinimalWallpaperHelper.applyWallpaperToSystem(
+                context = context,
+                preferences = preferences,
+                flag = flag
+            )
             onShowMessage(if (success) "Applied to $label" else "Unable to apply wallpaper on this device")
         }
     }
@@ -285,7 +267,9 @@ fun LockScreenCompanionScreen(
                     WallpaperPreset.PURE_BLACK,
                     WallpaperPreset.OBSIDIAN_GRID,
                     WallpaperPreset.MONOCHROME_WAVE,
-                    WallpaperPreset.LUNAR_ECLIPSE
+                    WallpaperPreset.LUNAR_ECLIPSE,
+                    WallpaperPreset.KINETIC_MATRIX,
+                    WallpaperPreset.LIQUID_AURORA
                 ).forEach { preset ->
                     OptionChip(
                         label = preset.displayName,

@@ -48,6 +48,7 @@ enum class IconShapeOption(val displayName: String) {
 
 enum class IconStyleMode(val displayName: String) {
     MINIMAL_CUSTOM("MINIMAL Custom"),
+    ADAPTIVE_MONO("Auto Minimal"),
     SYSTEM_MONOCHROME("System Mono"),
     SYSTEM_ORIGINAL("System Color")
 }
@@ -70,6 +71,8 @@ enum class WallpaperPreset(val displayName: String) {
     OBSIDIAN_GRID("Obsidian Grid"),
     MONOCHROME_WAVE("Monochrome Wave"),
     LUNAR_ECLIPSE("Lunar Eclipse"),
+    KINETIC_MATRIX("Kinetic Matrix"),
+    LIQUID_AURORA("Liquid Aurora"),
     SYSTEM_LIVE("System Wallpaper"),
     CUSTOM_PHOTO("Custom Photo")
 }
@@ -111,7 +114,7 @@ data class MinimalPreferences(
     val accentPreset: AccentPreset = AccentPreset.SIGNAL_RED,
     val wallpaperPreset: WallpaperPreset = WallpaperPreset.PURE_BLACK,
     val customWallpaperUri: String? = null,
-    val wallpaperDimAlpha: Float = 0.55f,
+    val wallpaperDimAlpha: Float = 0.28f,
 
     // 2. Home Screen
     val clockStyle: ClockStyle = ClockStyle.EDITORIAL_SPLIT,

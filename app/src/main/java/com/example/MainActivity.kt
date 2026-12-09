@@ -11,8 +11,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -120,13 +128,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.refreshSystemStatus()
+        viewModel.onActivityResumed()
     }
 
     override fun onStop() {
         super.onStop()
         viewModel.widgetHostManager.stopListening()
-        viewModel.lockPrivateVault(alsoLockSystemPrivateSpace = false)
+        viewModel.onActivityStopped()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -205,10 +213,70 @@ private fun MinimalLauncherApp(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        val transitionDuration = if (state.preferences.batteryConsciousMode) 0 else 120
-        Crossfade(
+        val batteryConscious = state.preferences.batteryConsciousMode
+        AnimatedContent(
             targetState = state.destination,
-            animationSpec = tween(durationMillis = transitionDuration),
+            transitionSpec = {
+                if (batteryConscious) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    when {
+                        // Released a letter on Home's Alphabet Rail: crisp handoff straight into AppDrawer's spring-settle wave
+                        targetState is LauncherDestination.AppDrawer &&
+                            (targetState as LauncherDestination.AppDrawer).initialLetter != null -> {
+                            fadeIn(tween(110)) togetherWith fadeOut(tween(80))
+                        }
+                        // Swipe-up / All Apps drawer entry
+                        targetState is LauncherDestination.AppDrawer -> {
+                            (slideInVertically(
+                                animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
+                                initialOffsetY = { it / 9 }
+                            ) + fadeIn(tween(180)) + scaleIn(
+                                initialScale = 0.96f,
+                                animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
+                            )) togetherWith (fadeOut(tween(120)) + scaleOut(targetScale = 0.96f, animationSpec = tween(120)))
+                        }
+                        // Returning to Home from AppDrawer
+                        initialState is LauncherDestination.AppDrawer && targetState is LauncherDestination.Home -> {
+                            (fadeIn(tween(170)) + scaleIn(
+                                initialScale = 0.97f,
+                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 440f)
+                            )) togetherWith (slideOutVertically(
+                                animationSpec = tween(150),
+                                targetOffsetY = { it / 10 }
+                            ) + fadeOut(tween(130)))
+                        }
+                        // Fast Search overlay drop-in
+                        targetState is LauncherDestination.Search -> {
+                            (slideInVertically(
+                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 480f),
+                                initialOffsetY = { -it / 12 }
+                            ) + fadeIn(tween(150))) togetherWith fadeOut(tween(110))
+                        }
+                        // Returning to Home from Search
+                        initialState is LauncherDestination.Search && targetState is LauncherDestination.Home -> {
+                            fadeIn(tween(150)) togetherWith (slideOutVertically(
+                                animationSpec = tween(130),
+                                targetOffsetY = { -it / 12 }
+                            ) + fadeOut(tween(110)))
+                        }
+                        // Returning to Home from any Studio / Settings / Vault
+                        targetState is LauncherDestination.Home -> {
+                            (fadeIn(tween(180)) + scaleIn(
+                                initialScale = 0.97f,
+                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 450f)
+                            )) togetherWith (fadeOut(tween(130)) + scaleOut(targetScale = 0.95f, animationSpec = tween(130)))
+                        }
+                        // Opening Studio / Settings / Private Vault / Charging / Lock-Screen
+                        else -> {
+                            (fadeIn(tween(180)) + scaleIn(
+                                initialScale = 0.94f,
+                                animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
+                            )) togetherWith (fadeOut(tween(120)) + scaleOut(targetScale = 0.98f, animationSpec = tween(120)))
+                        }
+                    }
+                }
+            },
             label = "launcher_destination"
         ) { destination ->
             when (destination) {

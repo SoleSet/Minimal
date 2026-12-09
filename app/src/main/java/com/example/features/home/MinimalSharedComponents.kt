@@ -2,9 +2,27 @@ package com.example.features.home
 
 import android.net.Uri
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,6 +53,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,6 +88,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -80,6 +100,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -92,9 +113,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.design.CustomIconMakerSpec
 import com.example.core.design.LocalMinimalColors
 import com.example.core.design.MinimalCustomIconBadge
 import com.example.core.design.MinimalCustomIconCatalog
+import com.example.core.design.MinimalIconStudioSheet
 import com.example.core.preferences.ClockStyle
 import com.example.core.preferences.IconShapeOption
 import com.example.core.preferences.IconStyleMode
@@ -104,68 +127,265 @@ import com.example.core.preferences.WallpaperPreset
 import com.example.platform.battery.BatteryTelemetry
 import com.example.platform.packages.AppShortcutItem
 import com.example.platform.packages.InstalledApp
+import com.example.platform.packages.MinimalIconStorage
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlinx.coroutines.delay
 
 @Composable
 fun MinimalWallpaperLayer(
     preferences: MinimalPreferences,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    extraDimAlpha: Float = 0f,
+    animateLiveWallpapers: Boolean = true
 ) {
     val bgColor = MaterialTheme.colorScheme.background
-    Box(modifier = modifier.fillMaxSize()) {
-        when (preferences.wallpaperPreset) {
-            WallpaperPreset.PURE_BLACK -> {
-                Box(Modifier.fillMaxSize().background(bgColor))
-            }
-            WallpaperPreset.OBSIDIAN_GRID -> {
-                Image(
-                    painter = painterResource(id = R.drawable.img_wallpaper_obsidian_grid_1796552069609),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = preferences.wallpaperDimAlpha)))
-            }
-            WallpaperPreset.MONOCHROME_WAVE -> {
-                Image(
-                    painter = painterResource(id = R.drawable.img_wallpaper_monochrome_wave_1796552069499),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = preferences.wallpaperDimAlpha)))
-            }
-            WallpaperPreset.LUNAR_ECLIPSE -> {
-                Image(
-                    painter = painterResource(id = R.drawable.img_wallpaper_lunar_eclipse_1796552070873),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = preferences.wallpaperDimAlpha)))
-            }
-            WallpaperPreset.SYSTEM_LIVE -> {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = preferences.wallpaperDimAlpha * 0.6f)))
-            }
-            WallpaperPreset.CUSTOM_PHOTO -> {
-                if (!preferences.customWallpaperUri.isNullOrBlank()) {
-                    AsyncImage(
-                        model = Uri.parse(preferences.customWallpaperUri),
+    val extended = LocalMinimalColors.current
+    val dimAlpha = (preferences.wallpaperDimAlpha + extraDimAlpha).coerceIn(0f, 0.92f)
+    val shouldAnimate = animateLiveWallpapers && !preferences.batteryConsciousMode
+
+    Crossfade(
+        targetState = Pair(preferences.wallpaperPreset, preferences.customWallpaperUri),
+        animationSpec = tween(durationMillis = if (preferences.batteryConsciousMode) 0 else 420),
+        label = "minimal_wallpaper_crossfade",
+        modifier = modifier.fillMaxSize()
+    ) { (preset, customUri) ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            when (preset) {
+                WallpaperPreset.PURE_BLACK -> {
+                    Box(Modifier.fillMaxSize().background(bgColor))
+                }
+                WallpaperPreset.OBSIDIAN_GRID -> {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_wallpaper_obsidian_grid_1796552069609),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = preferences.wallpaperDimAlpha)))
-                } else {
-                    Box(Modifier.fillMaxSize().background(bgColor))
+                    WallpaperReadabilityScrim(dimAlpha = dimAlpha)
+                }
+                WallpaperPreset.MONOCHROME_WAVE -> {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_wallpaper_monochrome_wave_1796552069499),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    WallpaperReadabilityScrim(dimAlpha = dimAlpha)
+                }
+                WallpaperPreset.LUNAR_ECLIPSE -> {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_wallpaper_lunar_eclipse_1796552070873),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    WallpaperReadabilityScrim(dimAlpha = dimAlpha)
+                }
+                WallpaperPreset.KINETIC_MATRIX -> {
+                    KineticMatrixWallpaperCanvas(
+                        accent = extended.signalAccent,
+                        animate = shouldAnimate,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    WallpaperReadabilityScrim(dimAlpha = dimAlpha * 0.7f)
+                }
+                WallpaperPreset.LIQUID_AURORA -> {
+                    LiquidAuroraWallpaperCanvas(
+                        accent = extended.signalAccent,
+                        animate = shouldAnimate,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    WallpaperReadabilityScrim(dimAlpha = dimAlpha * 0.65f)
+                }
+                WallpaperPreset.SYSTEM_LIVE -> {
+                    // Transparent window shows Android's native System / Live Wallpaper beneath
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = (dimAlpha * 0.65f).coerceIn(0f, 0.7f)))
+                    )
+                }
+                WallpaperPreset.CUSTOM_PHOTO -> {
+                    if (!customUri.isNullOrBlank()) {
+                        val parsedUri = remember(customUri) { Uri.parse(customUri) }
+                        val imageModel: Any = remember(customUri) {
+                            if (parsedUri.scheme == "file" && parsedUri.path != null) {
+                                File(parsedUri.path!!)
+                            } else {
+                                parsedUri
+                            }
+                        }
+                        AsyncImage(
+                            model = imageModel,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        WallpaperReadabilityScrim(dimAlpha = dimAlpha)
+                    } else {
+                        Box(Modifier.fillMaxSize().background(bgColor))
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WallpaperReadabilityScrim(dimAlpha: Float) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = (dimAlpha + 0.14f).coerceIn(0f, 0.92f)),
+                        Color.Black.copy(alpha = (dimAlpha * 0.82f).coerceIn(0f, 0.88f)),
+                        Color.Black.copy(alpha = (dimAlpha + 0.18f).coerceIn(0f, 0.94f))
+                    )
+                )
+            )
+    )
+}
+
+@Composable
+private fun KineticMatrixWallpaperCanvas(
+    accent: Color,
+    animate: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val phase = if (animate) {
+        val transition = rememberInfiniteTransition(label = "kinetic_matrix_wallpaper")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "matrix_phase"
+        )
+        value
+    } else 0.7f
+
+    Canvas(modifier = modifier.background(Color.Black)) {
+        val orbX = size.width * (0.58f + 0.24f * cos(phase.toDouble()).toFloat())
+        val orbY = size.height * (0.30f + 0.14f * sin(phase.toDouble() * 0.8).toFloat())
+        val orbRadius = size.minDimension * 0.92f
+
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    accent.copy(alpha = 0.26f),
+                    Color.White.copy(alpha = 0.08f),
+                    Color.Transparent
+                ),
+                center = Offset(orbX, orbY),
+                radius = orbRadius
+            )
+        )
+
+        val spacing = 18.dp.toPx()
+        val cols = (size.width / spacing).toInt()
+        val rows = (size.height / spacing).toInt()
+        for (r in 0..rows) {
+            val y = r * spacing + spacing * 0.5f
+            for (c in 0..cols) {
+                val x = c * spacing + spacing * 0.5f
+                val dx = (x - orbX) / size.minDimension
+                val dy = (y - orbY) / size.minDimension
+                val dist = sqrt(dx * dx + dy * dy)
+                val wave = 0.5f + 0.5f * sin(dist * 7.5f - phase * 1.4f)
+                val falloff = (1f - dist * 1.15f).coerceIn(0.05f, 1f)
+                val dotAlpha = (0.06f + falloff * (0.16f + 0.22f * wave)).coerceIn(0.05f, 0.58f)
+                val isAccentDot = dist < 0.32f && (r + c) % 4 == 0
+                val radius = (1.1.dp.toPx() + falloff * wave * 1.35.dp.toPx())
+                drawCircle(
+                    color = if (isAccentDot) accent.copy(alpha = (dotAlpha * 1.55f).coerceAtMost(0.85f))
+                    else Color.White.copy(alpha = dotAlpha),
+                    radius = radius,
+                    center = Offset(x, y)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiquidAuroraWallpaperCanvas(
+    accent: Color,
+    animate: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val phase = if (animate) {
+        val transition = rememberInfiniteTransition(label = "liquid_aurora_wallpaper")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 16000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "aurora_phase"
+        )
+        value
+    } else 1.1f
+
+    Canvas(modifier = modifier.background(Color(0xFF030305))) {
+        val c1 = Offset(
+            x = size.width * (0.24f + 0.22f * sin(phase.toDouble()).toFloat()),
+            y = size.height * (0.22f + 0.12f * cos(phase.toDouble() * 0.7).toFloat())
+        )
+        val c2 = Offset(
+            x = size.width * (0.78f + 0.18f * cos(phase.toDouble() * 0.9).toFloat()),
+            y = size.height * (0.68f + 0.14f * sin(phase.toDouble() * 0.6).toFloat())
+        )
+        val c3 = Offset(
+            x = size.width * (0.48f + 0.20f * sin(phase.toDouble() * 1.1 + 1.8).toFloat()),
+            y = size.height * (0.46f + 0.16f * cos(phase.toDouble() * 0.8 + 1.1).toFloat())
+        )
+
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    accent.copy(alpha = 0.34f),
+                    accent.copy(alpha = 0.09f),
+                    Color.Transparent
+                ),
+                center = c1,
+                radius = size.minDimension * 0.95f
+            )
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFE4E4EE).copy(alpha = 0.22f),
+                    Color(0xFF686878).copy(alpha = 0.08f),
+                    Color.Transparent
+                ),
+                center = c2,
+                radius = size.minDimension * 1.05f
+            )
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.13f),
+                    Color.Transparent
+                ),
+                center = c3,
+                radius = size.minDimension * 0.72f
+            )
+        )
     }
 }
 
@@ -386,6 +606,8 @@ fun MinimalAppIcon(
 ) {
     if (iconShape == IconShapeOption.NONE) return
 
+    val context = LocalContext.current
+    val extended = LocalMinimalColors.current
     val shape: Shape = when (iconShape) {
         IconShapeOption.CIRCLE -> CircleShape
         IconShapeOption.ROUNDED_SQUARE -> RoundedCornerShape(8.dp)
@@ -394,6 +616,116 @@ fun MinimalAppIcon(
     }
 
     val customKey = app.customIconKey
+
+    // 1. Custom Gallery Photo Icon ("photo:<path>" or "photo_mono:<path>")
+    if (customKey != null && (customKey.startsWith(MinimalCustomIconCatalog.PHOTO_PREFIX) ||
+            customKey.startsWith(MinimalCustomIconCatalog.PHOTO_MONO_PREFIX))
+    ) {
+        val isMono = customKey.startsWith(MinimalCustomIconCatalog.PHOTO_MONO_PREFIX)
+        val path = if (isMono) {
+            customKey.removePrefix(MinimalCustomIconCatalog.PHOTO_MONO_PREFIX)
+        } else {
+            customKey.removePrefix(MinimalCustomIconCatalog.PHOTO_PREFIX)
+        }
+        val file = remember(path) { File(path) }
+        val photoColorFilter = remember(isMono) {
+            if (isMono) {
+                val matrix = ColorMatrix().apply { setToSaturation(0f) }
+                ColorFilter.colorMatrix(matrix)
+            } else null
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .size(iconSize)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(0.85.dp, extended.hairline, shape)
+        ) {
+            AsyncImage(
+                model = file,
+                contentDescription = app.displayLabel,
+                contentScale = ContentScale.Crop,
+                colorFilter = photoColorFilter,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        return
+    }
+
+    // 2. Custom Icon Maker Spec ("maker:glyph=...|text=...|frame=...|color=...")
+    val makerSpec = remember(customKey) { CustomIconMakerSpec.parse(customKey) }
+    if (makerSpec != null) {
+        val makerGlyph = remember(makerSpec.glyphId) {
+            MinimalCustomIconCatalog.findById(makerSpec.glyphId)
+        }
+        MinimalCustomIconBadge(
+            appLabel = app.displayLabel,
+            glyph = makerGlyph,
+            shape = shape,
+            iconSize = iconSize,
+            frameStyle = makerSpec.frameStyle,
+            accentOverride = makerSpec.accent,
+            customBadgeText = makerSpec.customText.takeIf { it.isNotBlank() },
+            modifier = modifier
+        )
+        return
+    }
+
+    // 3. Explicit Adaptive Monochrome OR global Auto Minimal mode
+    val useAdaptiveMonoTile = customKey == MinimalCustomIconCatalog.KEY_ADAPTIVE_MONO ||
+        (customKey == null && !hasExternalIconPack && iconStyleMode == IconStyleMode.ADAPTIVE_MONO)
+    if (useAdaptiveMonoTile) {
+        val adaptiveLayer by produceState<ImageBitmap?>(initialValue = null, key1 = "am|${app.componentKey}") {
+            value = MinimalIconStorage.loadAdaptiveMonochromeLayer(
+                context = context,
+                app = app,
+                allowForegroundFallback = true
+            )
+        }
+        if (adaptiveLayer != null) {
+            val monoFilter = remember {
+                val matrix = ColorMatrix().apply { setToSaturation(0f) }
+                ColorFilter.colorMatrix(matrix)
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = modifier
+                    .size(iconSize)
+                    .clip(shape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                MaterialTheme.colorScheme.surface
+                            )
+                        )
+                    )
+                    .border(0.85.dp, extended.hairline, shape)
+            ) {
+                Image(
+                    bitmap = adaptiveLayer!!,
+                    contentDescription = app.displayLabel,
+                    contentScale = ContentScale.Fit,
+                    colorFilter = monoFilter,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(iconSize * 0.14f)
+                )
+            }
+        } else {
+            MinimalCustomIconBadge(
+                appLabel = app.displayLabel,
+                glyph = MinimalCustomIconCatalog.resolveAutoGlyph(app),
+                shape = shape,
+                iconSize = iconSize,
+                modifier = modifier
+            )
+        }
+        return
+    }
+
+    // 4. Built-in MINIMAL Custom Icon Engine (bespoke game/app icons + Android 13+ monochrome logo fallback + smart monogram)
     val useBuiltInMinimalCustom = when {
         customKey == MinimalCustomIconCatalog.KEY_SYSTEM -> false
         customKey != null -> true
@@ -402,28 +734,80 @@ fun MinimalAppIcon(
     }
 
     if (useBuiltInMinimalCustom) {
-        val glyph = remember(customKey, app.packageName, app.displayLabel) {
+        val explicitMonogram = customKey == MinimalCustomIconCatalog.KEY_MONOGRAM
+        val glyph = remember(customKey, app.packageName, app.displayLabel, app.appCategory) {
             when (customKey) {
                 MinimalCustomIconCatalog.KEY_MONOGRAM -> null
                 null -> MinimalCustomIconCatalog.resolveAutoGlyph(app)
                 else -> MinimalCustomIconCatalog.findById(customKey)
             }
         }
-        MinimalCustomIconBadge(
-            appLabel = app.displayLabel,
-            glyph = glyph,
-            shape = shape,
-            iconSize = iconSize,
-            modifier = modifier
-        )
+        if (glyph != null || explicitMonogram) {
+            MinimalCustomIconBadge(
+                appLabel = app.displayLabel,
+                glyph = glyph,
+                shape = shape,
+                iconSize = iconSize,
+                modifier = modifier
+            )
+            return
+        }
+
+        // For any brand-new unknown app with no keyword/category match, check if it ships an
+        // official Android 13+ AdaptiveIconDrawable <monochrome> vector logo and render it cleanly!
+        val officialMonoLogo by produceState<ImageBitmap?>(initialValue = null, key1 = "mono|${app.componentKey}") {
+            value = MinimalIconStorage.loadAdaptiveMonochromeLayer(
+                context = context,
+                app = app,
+                allowForegroundFallback = false
+            )
+        }
+        if (officialMonoLogo != null) {
+            val fgColor = MaterialTheme.colorScheme.onSurface
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = modifier
+                    .size(iconSize)
+                    .clip(shape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                MaterialTheme.colorScheme.surface
+                            )
+                        )
+                    )
+                    .border(0.85.dp, extended.hairline, shape)
+            ) {
+                Image(
+                    bitmap = officialMonoLogo!!,
+                    contentDescription = app.displayLabel,
+                    contentScale = ContentScale.Fit,
+                    colorFilter = ColorFilter.tint(fgColor),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(iconSize * 0.16f)
+                )
+            }
+        } else {
+            MinimalCustomIconBadge(
+                appLabel = app.displayLabel,
+                glyph = null,
+                shape = shape,
+                iconSize = iconSize,
+                modifier = modifier
+            )
+        }
         return
     }
 
+    // 5. System Icon or External Third-Party Icon Pack
     val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = app.componentKey) {
         value = loadIcon(app)
     }
 
     val applyDesaturate = !hasExternalIconPack &&
+        customKey != MinimalCustomIconCatalog.KEY_SYSTEM &&
         (iconStyleMode == IconStyleMode.SYSTEM_MONOCHROME || (monochrome && iconStyleMode != IconStyleMode.SYSTEM_ORIGINAL))
     val colorFilter = remember(applyDesaturate) {
         if (applyDesaturate) {
@@ -449,7 +833,7 @@ fun MinimalAppIcon(
             )
         } else {
             Text(
-                text = app.displayLabel.take(1).uppercase(),
+                text = MinimalCustomIconCatalog.smartMonogramText(app.displayLabel),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -520,101 +904,147 @@ fun CenteredLetterScrubStage(
             .padding(start = 28.dp, end = 64.dp)
             .testTag("centered_letter_scrub_stage")
     ) {
-        if (letter == '#') {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Home,
-                    contentDescription = "Home",
-                    tint = extended.signalAccent,
-                    modifier = Modifier.size(30.dp)
+        AnimatedContent(
+            targetState = letter,
+            transitionSpec = {
+                val movingDown = targetState >= initialState
+                val slideIn = slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 560f),
+                    initialOffsetY = { if (movingDown) it / 8 else -it / 8 }
+                ) + fadeIn(tween(110)) + scaleIn(
+                    initialScale = 0.94f,
+                    animationSpec = spring(dampingRatio = 0.8f, stiffness = 520f)
                 )
-                Text(
-                    text = "HOME",
-                    fontFamily = extended.monoFontFamily,
-                    style = MaterialTheme.typography.labelLarge,
-                    letterSpacing = 3.sp,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-            }
-        } else {
-            Column(
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(start = 4.dp, bottom = 14.dp)
+                val slideOut = slideOutVertically(
+                    animationSpec = tween(90),
+                    targetOffsetY = { if (movingDown) -it / 10 else it / 10 }
+                ) + fadeOut(tween(80)) + scaleOut(targetScale = 0.96f, animationSpec = tween(80))
+                slideIn togetherWith slideOut
+            },
+            label = "scrub_letter_transition"
+        ) { currentLetter ->
+            if (currentLetter == '#') {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = letter.toString(),
-                        fontFamily = extended.clockFontFamily,
-                        fontSize = 40.sp,
-                        fontWeight = FontWeight.Light,
-                        color = extended.signalAccent
+                    Icon(
+                        imageVector = Icons.Outlined.Home,
+                        contentDescription = "Home",
+                        tint = extended.signalAccent,
+                        modifier = Modifier.size(30.dp)
                     )
                     Text(
-                        text = if (apps.isEmpty()) "EMPTY" else "${apps.size}",
+                        text = "HOME",
                         fontFamily = extended.monoFontFamily,
-                        style = MaterialTheme.typography.labelSmall,
-                        letterSpacing = 1.6.sp,
-                        color = extended.mutedText
+                        style = MaterialTheme.typography.labelLarge,
+                        letterSpacing = 3.sp,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                 }
-
-                if (apps.isEmpty()) {
-                    Text(
-                        text = "No apps under $letter",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = extended.mutedText,
-                        modifier = Modifier.padding(start = 4.dp)
-                    )
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 420.dp)
+            } else {
+                val letterApps = remember(currentLetter, apps) {
+                    apps.filter { it.sectionChar == currentLetter }.ifEmpty { apps }
+                }
+                Column(
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(start = 4.dp, bottom = 14.dp)
                     ) {
-                        items(apps, key = { "scrub_${it.componentKey}" }) { app ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .combinedClickable(
-                                        onClick = { onLaunchApp(app) },
-                                        onLongClick = { onLongPressApp(app) }
+                        Text(
+                            text = currentLetter.toString(),
+                            fontFamily = extended.clockFontFamily,
+                            fontSize = 42.sp,
+                            fontWeight = FontWeight.Light,
+                            color = extended.signalAccent
+                        )
+                        Text(
+                            text = if (letterApps.isEmpty()) "EMPTY" else "${letterApps.size}",
+                            fontFamily = extended.monoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            letterSpacing = 1.6.sp,
+                            color = extended.mutedText
+                        )
+                    }
+
+                    if (letterApps.isEmpty()) {
+                        Text(
+                            text = "No apps under $currentLetter",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = extended.mutedText,
+                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(vertical = 4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 420.dp)
+                        ) {
+                            itemsIndexed(letterApps, key = { _, it -> "scrub_${it.componentKey}" }) { index, app ->
+                                val itemReveal = remember(currentLetter, app.componentKey) { Animatable(0f) }
+                                LaunchedEffect(currentLetter, app.componentKey) {
+                                    if (preferences.batteryConsciousMode) {
+                                        itemReveal.snapTo(1f)
+                                    } else {
+                                        delay((index * 16L).coerceAtMost(96L))
+                                        itemReveal.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.76f,
+                                                stiffness = 460f
+                                            )
+                                        )
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer {
+                                            val p = itemReveal.value
+                                            alpha = p
+                                            translationX = (1f - p) * 20f
+                                            val sc = 0.94f + 0.06f * p
+                                            scaleX = sc
+                                            scaleY = sc
+                                        }
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .combinedClickable(
+                                            onClick = { onLaunchApp(app) },
+                                            onLongClick = { onLongPressApp(app) }
+                                        )
+                                        .padding(vertical = 8.dp, horizontal = 4.dp)
+                                ) {
+                                    MinimalAppIcon(
+                                        app = app,
+                                        iconShape = preferences.iconShape,
+                                        iconSize = preferences.iconSizeDp.dp,
+                                        monochrome = preferences.monochromeIconTint,
+                                        loadIcon = loadIcon,
+                                        iconStyleMode = preferences.iconStyleMode,
+                                        hasExternalIconPack = preferences.selectedIconPackPackage != null
                                     )
-                                    .padding(vertical = 8.dp, horizontal = 4.dp)
-                            ) {
-                                MinimalAppIcon(
-                                    app = app,
-                                    iconShape = preferences.iconShape,
-                                    iconSize = preferences.iconSizeDp.dp,
-                                    monochrome = preferences.monochromeIconTint,
-                                    loadIcon = loadIcon,
-                                    iconStyleMode = preferences.iconStyleMode,
-                                    hasExternalIconPack = preferences.selectedIconPackPackage != null
-                                )
-                                Text(
-                                    text = app.displayLabel,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                NotificationBadgePill(
-                                    count = badgeCounts[app.packageName] ?: 0,
-                                    style = preferences.notificationBadgeStyle
-                                )
+                                    Text(
+                                        text = app.displayLabel,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    NotificationBadgePill(
+                                        count = badgeCounts[app.packageName] ?: 0,
+                                        style = preferences.notificationBadgeStyle
+                                    )
+                                }
                             }
                         }
                     }
@@ -1001,114 +1431,15 @@ fun AppContextMenuSheet(
     }
 
     if (showIconPicker && onSetCustomIcon != null) {
-        val extended = LocalMinimalColors.current
-        ModalBottomSheet(
-            onDismissRequest = { showIconPicker = false },
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = "CUSTOM ICON · ${app.displayLabel.uppercase()}",
-                    fontFamily = extended.monoFontFamily,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = extended.mutedText
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        null to "Auto Match",
-                        MinimalCustomIconCatalog.KEY_MONOGRAM to "Letter Badge",
-                        MinimalCustomIconCatalog.KEY_SYSTEM to "System Icon"
-                    ).forEach { (key, label) ->
-                        val active = app.customIconKey == key
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (active) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant
-                                )
-                                .clickable {
-                                    onSetCustomIcon(key)
-                                    showIconPicker = false
-                                    onDismiss()
-                                }
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (active) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = extended.hairline)
-                Spacer(modifier = Modifier.height(10.dp))
-
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(4),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                ) {
-                    items(MinimalCustomIconCatalog.glyphs, key = { it.id }) { glyph ->
-                        val selected = app.customIconKey == glyph.id
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (selected) extended.signalAccent.copy(alpha = 0.14f)
-                                    else Color.Transparent
-                                )
-                                .border(
-                                    width = if (selected) 1.dp else 0.dp,
-                                    color = if (selected) extended.signalAccent else Color.Transparent,
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                .clickable {
-                                    onSetCustomIcon(glyph.id)
-                                    showIconPicker = false
-                                    onDismiss()
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp)
-                        ) {
-                            MinimalCustomIconBadge(
-                                appLabel = app.displayLabel,
-                                glyph = glyph,
-                                shape = CircleShape,
-                                iconSize = 40.dp
-                            )
-                            Text(
-                                text = glyph.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) extended.signalAccent else extended.mutedText,
-                                maxLines = 1,
-                                textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-        }
+        MinimalIconStudioSheet(
+            app = app,
+            onSelectCustomIconKey = { key ->
+                onSetCustomIcon(key)
+                showIconPicker = false
+                onDismiss()
+            },
+            onDismiss = { showIconPicker = false }
+        )
     }
 
     if (showRenameDialog) {

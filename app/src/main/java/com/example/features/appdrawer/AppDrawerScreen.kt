@@ -2,14 +2,23 @@ package com.example.features.appdrawer
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,19 +59,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.design.LocalMinimalColors
+import com.example.core.preferences.WallpaperPreset
 import com.example.features.home.AlphabetWaveRail
 import com.example.features.home.AppContextMenuSheet
 import com.example.features.home.CenteredLetterScrubStage
 import com.example.features.home.MinimalAppIcon
+import com.example.features.home.MinimalWallpaperLayer
 import com.example.features.home.NotificationBadgePill
 import com.example.features.launcher.LauncherUiState
 import com.example.platform.packages.AppShortcutItem
 import com.example.platform.packages.InstalledApp
+import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class DrawerFilter(val label: String) {
@@ -72,6 +89,11 @@ private enum class DrawerFilter(val label: String) {
         val values = entries
         return values[(ordinal + 1) % values.size]
     }
+}
+
+private sealed class DrawerListEntry {
+    data class SectionHeader(val letter: Char, val rowIndex: Int) : DrawerListEntry()
+    data class AppRow(val app: InstalledApp, val rowIndex: Int) : DrawerListEntry()
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -107,6 +129,11 @@ fun AppDrawerScreen(
     // Focused middle scrubbing state while holding the alphabet rail
     var scrubLetter by remember { mutableStateOf<Char?>(null) }
 
+    // Coordinated spring-settle wave triggered whenever the user releases the alphabet rail
+    // (either entering from Home's rail or releasing a letter inside AppDrawer)
+    var settleWaveId by remember { mutableIntStateOf(if (initialLetter != null && initialLetter != '#') 1 else 0) }
+    var settledLetter by remember { mutableStateOf(initialLetter?.takeIf { it != '#' }) }
+
     val displayedApps = remember(filter, state.visibleApps, state.recentApps, state.recentlyInstalledApps) {
         when (filter) {
             DrawerFilter.ALL -> state.visibleApps
@@ -121,10 +148,12 @@ fun AppDrawerScreen(
         else state.visibleApps.filter { it.sectionChar == letter }
     }
 
-    // Build section index map for O(1) alphabetical jump
-    val letterIndexMap = remember(displayedApps, filter) {
-        if (filter != DrawerFilter.ALL) emptyMap()
-        else {
+    // Flatten grouped entries + O(1) section index map so every row knows its exact index distance
+    val (flattenedEntries, letterIndexMap) = remember(displayedApps, filter) {
+        if (filter != DrawerFilter.ALL) {
+            emptyList<DrawerListEntry>() to emptyMap<Char, Int>()
+        } else {
+            val entries = ArrayList<DrawerListEntry>(displayedApps.size + 28)
             val map = LinkedHashMap<Char, Int>()
             var rowIndex = 0
             var lastSection: Char? = null
@@ -132,13 +161,22 @@ fun AppDrawerScreen(
                 val sec = app.sectionChar
                 if (sec != lastSection) {
                     map[sec] = rowIndex
-                    rowIndex++ // header row
+                    entries.add(DrawerListEntry.SectionHeader(sec, rowIndex))
+                    rowIndex++
                     lastSection = sec
                 }
-                rowIndex++ // app row
+                entries.add(DrawerListEntry.AppRow(app, rowIndex))
+                rowIndex++
             }
-            map
+            entries to map
         }
+    }
+
+    val settledAnchorRow = remember(settledLetter, letterIndexMap) {
+        val letter = settledLetter ?: return@remember 0
+        letterIndexMap[letter]
+            ?: letterIndexMap.entries.firstOrNull { it.key >= letter }?.value
+            ?: 0
     }
 
     LaunchedEffect(initialLetter, letterIndexMap) {
@@ -146,7 +184,9 @@ fun AppDrawerScreen(
             val targetIdx = letterIndexMap[initialLetter]
                 ?: letterIndexMap.entries.firstOrNull { it.key >= initialLetter }?.value
             if (targetIdx != null) {
-                listState.scrollToItem(targetIdx)
+                listState.scrollToItem(targetIdx, scrollOffset = -48)
+                settledLetter = initialLetter
+                settleWaveId += 1
             }
         }
     }
@@ -154,17 +194,30 @@ fun AppDrawerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .testTag("app_drawer_screen")
     ) {
-        // Full All-Applications list (shown at rest and immediately upon releasing any A–Z hold)
+        // Unified wallpaper backdrop softly dimmed for crystal-clear list contrast
+        if (prefs.wallpaperPreset == WallpaperPreset.PURE_BLACK) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        } else {
+            MinimalWallpaperLayer(
+                preferences = prefs,
+                extraDimAlpha = 0.28f
+            )
+        }
+
+        // Full All-Applications list (glides and springs into position when alphabet hold is released)
         AnimatedVisibility(
             visible = scrubLetter == null,
-            enter = fadeIn(tween(110)),
-            exit = fadeOut(tween(80)),
-            modifier = Modifier.fillMaxSize()
+            enter = fadeIn(tween(180)) + scaleIn(
+                initialScale = 0.94f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
+            ),
+            exit = fadeOut(tween(90)) + scaleOut(targetScale = 0.96f, animationSpec = tween(90)),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Single sleek top bar: Back + inline Search pill + compact cycling sort pill
@@ -273,25 +326,50 @@ fun AppDrawerScreen(
                             .testTag("drawer_app_list")
                     ) {
                         if (filter == DrawerFilter.ALL) {
-                            val grouped = displayedApps.groupBy { it.sectionChar }
-                            grouped.forEach { (section, appsInSection) ->
-                                item(key = "section_$section") {
-                                    Text(
-                                        text = section.toString(),
-                                        fontFamily = extended.monoFontFamily,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = extended.signalAccent,
-                                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 4.dp)
-                                    )
+                            items(
+                                items = flattenedEntries,
+                                key = { entry ->
+                                    when (entry) {
+                                        is DrawerListEntry.SectionHeader -> "section_${entry.letter}"
+                                        is DrawerListEntry.AppRow -> entry.app.componentKey
+                                    }
                                 }
-                                items(appsInSection, key = { it.componentKey }) { app ->
-                                    DrawerAppRow(
-                                        app = app,
-                                        state = state,
-                                        loadIcon = loadIcon,
-                                        onClick = { onLaunchApp(app) },
-                                        onLongClick = { contextMenuApp = app }
-                                    )
+                            ) { entry ->
+                                when (entry) {
+                                    is DrawerListEntry.SectionHeader -> {
+                                        val isTargetLetter = settledLetter == entry.letter
+                                        SpringSettleWrapper(
+                                            waveId = settleWaveId,
+                                            signedRowOffset = entry.rowIndex - settledAnchorRow,
+                                            isHighlightedAnchor = isTargetLetter,
+                                            batteryConscious = prefs.batteryConsciousMode
+                                        ) {
+                                            Text(
+                                                text = entry.letter.toString(),
+                                                fontFamily = extended.monoFontFamily,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = extended.signalAccent,
+                                                modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 4.dp)
+                                            )
+                                        }
+                                    }
+                                    is DrawerListEntry.AppRow -> {
+                                        val isTargetLetter = settledLetter == entry.app.sectionChar
+                                        SpringSettleWrapper(
+                                            waveId = settleWaveId,
+                                            signedRowOffset = entry.rowIndex - settledAnchorRow,
+                                            isHighlightedAnchor = isTargetLetter,
+                                            batteryConscious = prefs.batteryConsciousMode
+                                        ) {
+                                            DrawerAppRow(
+                                                app = entry.app,
+                                                state = state,
+                                                loadIcon = loadIcon,
+                                                onClick = { onLaunchApp(entry.app) },
+                                                onLongClick = { contextMenuApp = entry.app }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             if (prefs.showPrivateVaultInDrawer) {
@@ -303,14 +381,21 @@ fun AppDrawerScreen(
                                 }
                             }
                         } else {
-                            items(displayedApps, key = { "${filter.name}_${it.componentKey}" }) { app ->
-                                DrawerAppRow(
-                                    app = app,
-                                    state = state,
-                                    loadIcon = loadIcon,
-                                    onClick = { onLaunchApp(app) },
-                                    onLongClick = { contextMenuApp = app }
-                                )
+                            itemsIndexed(displayedApps, key = { _, it -> "${filter.name}_${it.componentKey}" }) { idx, app ->
+                                SpringSettleWrapper(
+                                    waveId = filter.ordinal + 100,
+                                    signedRowOffset = idx,
+                                    isHighlightedAnchor = false,
+                                    batteryConscious = prefs.batteryConsciousMode
+                                ) {
+                                    DrawerAppRow(
+                                        app = app,
+                                        state = state,
+                                        loadIcon = loadIcon,
+                                        onClick = { onLaunchApp(app) },
+                                        onLongClick = { contextMenuApp = app }
+                                    )
+                                }
                             }
                         }
                     }
@@ -321,9 +406,15 @@ fun AppDrawerScreen(
         // Focused Center Stage while holding a letter on the side rail (hides everything else!)
         AnimatedVisibility(
             visible = scrubLetter != null,
-            enter = fadeIn(tween(100)),
-            exit = fadeOut(tween(80)),
-            modifier = Modifier.fillMaxSize()
+            enter = fadeIn(tween(110)) + scaleIn(
+                initialScale = 0.93f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 500f)
+            ),
+            exit = fadeOut(tween(90)) + scaleOut(targetScale = 0.95f, animationSpec = tween(90)),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
             scrubLetter?.let { letter ->
                 CenteredLetterScrubStage(
@@ -348,7 +439,7 @@ fun AppDrawerScreen(
                         val targetIdx = letterIndexMap[letter]
                             ?: letterIndexMap.entries.firstOrNull { it.key >= letter }?.value
                         if (targetIdx != null) {
-                            scope.launch { listState.scrollToItem(targetIdx) }
+                            scope.launch { listState.scrollToItem(targetIdx, scrollOffset = -48) }
                         }
                     }
                 },
@@ -361,16 +452,20 @@ fun AppDrawerScreen(
                         // Navigating to '#' returns straight to Home
                         onBack()
                     } else {
+                        settledLetter = letter
+                        settleWaveId += 1
                         val targetIdx = letterIndexMap[letter]
                             ?: letterIndexMap.entries.firstOrNull { it.key >= letter }?.value
                         if (targetIdx != null) {
-                            scope.launch { listState.scrollToItem(targetIdx) }
+                            scope.launch { listState.scrollToItem(targetIdx, scrollOffset = -48) }
                         }
                     }
                 },
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight(0.76f)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
                     .padding(end = 6.dp)
             )
         }
@@ -395,6 +490,81 @@ fun AppDrawerScreen(
     }
 }
 
+/**
+ * Niagara-inspired spring-settle cascade when releasing the side alphabet rail:
+ * rows glide smoothly from above/below and settle magnetically into their exact positions,
+ * while the released letter's apps softly bloom and settle with a brief accent whisper.
+ */
+@Composable
+private fun SpringSettleWrapper(
+    waveId: Int,
+    signedRowOffset: Int,
+    isHighlightedAnchor: Boolean,
+    batteryConscious: Boolean,
+    content: @Composable () -> Unit
+) {
+    val extended = LocalMinimalColors.current
+    val dist = abs(signedRowOffset)
+    val shouldAnimate = waveId > 0 && !batteryConscious && dist <= 16
+
+    val progress = remember(waveId) { Animatable(if (shouldAnimate) 0f else 1f) }
+    val glowAlpha = remember(waveId) { Animatable(if (shouldAnimate && isHighlightedAnchor) 0.22f else 0f) }
+
+    LaunchedEffect(waveId) {
+        if (!shouldAnimate) {
+            progress.snapTo(1f)
+            glowAlpha.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val staggerMs = (dist * 22L).coerceAtMost(210L)
+        if (staggerMs > 0L) delay(staggerMs)
+        launch {
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.70f,
+                    stiffness = 340f
+                )
+            )
+        }
+        if (isHighlightedAnchor) {
+            launch {
+                glowAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 560)
+                )
+            }
+        }
+    }
+
+    val startOffsetY = when {
+        isHighlightedAnchor -> 12f
+        signedRowOffset < 0 -> -(22f + (dist.coerceAtMost(8) * 6f))
+        else -> 28f + (dist.coerceAtMost(10) * 7f)
+    }
+    val startScale = if (isHighlightedAnchor) 1.045f else 0.93f
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val p = progress.value
+                translationY = startOffsetY * (1f - p)
+                val sc = startScale + (1f - startScale) * p
+                scaleX = sc
+                scaleY = sc
+                alpha = if (isHighlightedAnchor) (0.7f + 0.3f * p).coerceIn(0f, 1f) else p.coerceIn(0f, 1f)
+            }
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (glowAlpha.value > 0.005f) extended.signalAccent.copy(alpha = glowAlpha.value)
+                else Color.Transparent
+            )
+    ) {
+        content()
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DrawerAppRow(
@@ -407,13 +577,27 @@ private fun DrawerAppRow(
     val prefs = state.preferences
     val extended = LocalMinimalColors.current
     val verticalPad = (prefs.homeSpacing.itemSpacingDp * 0.7f).coerceIn(6f, 12f).dp
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 600f),
+        label = "drawer_app_press_scale"
+    )
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(RoundedCornerShape(12.dp))
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
                 onClick = onClick,
                 onLongClick = onLongClick
             )

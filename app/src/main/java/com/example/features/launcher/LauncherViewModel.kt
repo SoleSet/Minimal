@@ -100,6 +100,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private var wasPluggedIn: Boolean? = null
     private var autoOpenedChargingStudio: Boolean = false
+    private var awaitingSystemPrivateSpaceUnlock: Boolean = false
 
     val preferences: StateFlow<MinimalPreferences> = prefsRepo.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, MinimalPreferences())
@@ -130,7 +131,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isInPrivateVault = meta?.isInPrivateVault ?: false,
                 launchCount = meta?.launchCount ?: 0,
                 lastLaunchedAt = meta?.lastLaunchedAt ?: 0L,
-                customIconKey = meta?.customIconKey
+                customIconKey = meta?.customIconKey,
+                appCategory = raw.appCategory
             )
         }.sortedBy { it.displayLabel.lowercase() }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -158,7 +160,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isInPrivateVault = true,
                 launchCount = meta?.launchCount ?: 0,
                 lastLaunchedAt = meta?.lastLaunchedAt ?: 0L,
-                customIconKey = meta?.customIconKey
+                customIconKey = meta?.customIconKey,
+                appCategory = raw.appCategory
             )
         }.sortedBy { it.displayLabel.lowercase() }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -217,7 +220,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val recents = visible
             .filter { it.lastLaunchedAt > 0L }
             .sortedByDescending { it.lastLaunchedAt }
-            .take(5)
+            .take(7)
         val recentlyInstalled = visible
             .filter { it.installedAt > 0L }
             .sortedByDescending { it.installedAt }
@@ -364,13 +367,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (destination is LauncherDestination.WidgetManager) {
             refreshWidgetProviders()
         } else if (destination is LauncherDestination.PrivateVault) {
-            viewModelScope.launch { appsRepo.refreshInstalledApps() }
+            viewModelScope.launch { appsRepo.refreshPrivateSpaceOnly() }
         }
     }
 
     fun navigateBackToHome() {
         _searchQuery.value = ""
         _showQuickCustomizeSheet.value = false
+        awaitingSystemPrivateSpaceUnlock = false
         _isPrivateVaultUnlocked.value = false
         _destination.value = LauncherDestination.Home
     }
@@ -378,11 +382,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setPrivateVaultUnlocked(unlocked: Boolean) {
         _isPrivateVaultUnlocked.value = unlocked
         if (unlocked) {
-            viewModelScope.launch { appsRepo.refreshInstalledApps() }
+            viewModelScope.launch { appsRepo.refreshPrivateSpaceOnly() }
         }
     }
 
+    fun onActivityResumed() {
+        refreshSystemStatus()
+        if (_destination.value is LauncherDestination.PrivateVault) {
+            appsRepo.onHostActivityResumedInVault()
+        }
+        awaitingSystemPrivateSpaceUnlock = false
+    }
+
+    fun onActivityStopped() {
+        // Keep MINIMAL Private Vault unlocked if the user is merely answering Android's
+        // System Private Space biometric/PIN prompt on top of our Activity.
+        if (awaitingSystemPrivateSpaceUnlock) return
+        lockPrivateVault(alsoLockSystemPrivateSpace = false)
+    }
+
     fun lockPrivateVault(alsoLockSystemPrivateSpace: Boolean = false) {
+        awaitingSystemPrivateSpaceUnlock = false
         _isPrivateVaultUnlocked.value = false
         if (alsoLockSystemPrivateSpace && appsRepo.privateSpaceStatus.value.hasSystemPrivateProfile) {
             appsRepo.requestSystemPrivateSpaceLock(true)
@@ -390,14 +410,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun requestSystemPrivateSpaceLock(locked: Boolean) {
+        if (!locked) {
+            awaitingSystemPrivateSpaceUnlock = true
+        }
         val ok = appsRepo.requestSystemPrivateSpaceLock(locked)
-        if (!ok) {
-            showStatus(
-                if (locked) "Lock Private Space from Android quick settings"
-                else "Set MINIMAL as default Home app to unlock Android Private Space directly"
-            )
-        } else if (locked) {
-            showStatus("Android Private Space locked")
+        if (locked) {
+            awaitingSystemPrivateSpaceUnlock = false
+            if (ok) {
+                showStatus("Android Private Space locked")
+            } else {
+                showStatus("Lock Private Space from Android quick settings")
+            }
+        } else if (!ok && !uiState.value.isDefaultLauncher) {
+            awaitingSystemPrivateSpaceUnlock = false
+            showStatus("Set MINIMAL as default Home app to unlock Android Private Space directly")
         }
     }
 
@@ -566,10 +592,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 )).copy(customIconKey = cleaned)
             )
             showStatus(
-                when (cleaned) {
-                    null -> "Restored auto icon for ${target.displayLabel}"
-                    "system" -> "Using system icon for ${target.displayLabel}"
-                    "monogram" -> "Using letter badge for ${target.displayLabel}"
+                when {
+                    cleaned == null -> "Restored auto icon for ${target.displayLabel}"
+                    cleaned == "system" -> "Using system icon for ${target.displayLabel}"
+                    cleaned == "adaptive_mono" -> "Using auto monochrome icon for ${target.displayLabel}"
+                    cleaned == "monogram" -> "Using letter badge for ${target.displayLabel}"
+                    cleaned.startsWith("maker:") -> "Applied custom-made icon for ${target.displayLabel}"
+                    cleaned.startsWith("photo") -> "Applied gallery image icon for ${target.displayLabel}"
                     else -> "Updated custom icon for ${target.displayLabel}"
                 }
             )

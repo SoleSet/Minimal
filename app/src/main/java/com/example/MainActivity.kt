@@ -1,0 +1,366 @@
+package com.example
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.design.MinimalTheme
+import com.example.core.preferences.MinimalThemeMode
+import com.example.features.appdrawer.AppDrawerScreen
+import com.example.features.charging.ChargingStudioScreen
+import com.example.features.home.HomeScreen
+import com.example.features.launcher.LauncherDestination
+import com.example.features.launcher.LauncherViewModel
+import com.example.features.lockscreen.LockScreenCompanionScreen
+import com.example.features.notifications.NotificationHubScreen
+import com.example.features.search.SearchOverlayScreen
+import com.example.features.settings.SettingsDashboardScreen
+import com.example.features.vault.PrivateVaultScreen
+import com.example.features.widgets.WidgetManagerScreen
+import com.example.platform.battery.BatteryMonitor
+import com.example.platform.packages.DefaultLauncherHelper
+import com.example.platform.widgets.WidgetProviderOption
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: LauncherViewModel by viewModels()
+
+    private var pendingWidgetId: Int = -1
+    private var pendingWidgetOption: WidgetProviderOption? = null
+
+    private lateinit var defaultHomeLauncher: ActivityResultLauncher<Intent>
+    private lateinit var bindWidgetLauncher: ActivityResultLauncher<Intent>
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
+
+        defaultHomeLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) {
+            viewModel.refreshSystemStatus()
+        }
+
+        bindWidgetLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            val option = pendingWidgetOption
+            val widgetId = pendingWidgetId
+            if (result.resultCode == Activity.RESULT_OK && option != null && widgetId != -1) {
+                finalizeWidgetAddition(widgetId, option)
+            } else if (widgetId != -1) {
+                viewModel.widgetHostManager.deleteWidgetId(widgetId)
+            }
+            pendingWidgetId = -1
+            pendingWidgetOption = null
+        }
+
+        handleLaunchIntent(intent)
+
+        setContent {
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+            LaunchedEffect(state.preferences.themeMode) {
+                val isLight = state.preferences.themeMode == MinimalThemeMode.MINIMAL_LIGHT
+                val style = if (isLight) {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+
+            MinimalTheme(preferences = state.preferences) {
+                MinimalLauncherApp(
+                    viewModel = viewModel,
+                    onRequestDefaultHome = {
+                        val intent = DefaultLauncherHelper.buildDefaultHomeChooserIntent(this)
+                        runCatching { defaultHomeLauncher.launch(intent) }
+                            .onFailure { viewModel.showStatus("Open Android Settings → Default apps → Home app") }
+                    },
+                    onRequestAddWidget = { option -> startAddWidgetFlow(option) }
+                )
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.widgetHostManager.startListening()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshSystemStatus()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        viewModel.widgetHostManager.stopListening()
+        viewModel.lockPrivateVault(alsoLockSystemPrivateSpace = false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(BatteryMonitor.EXTRA_OPEN_CHARGING_STUDIO, false)) {
+            viewModel.navigateTo(LauncherDestination.ChargingStudio)
+        } else if (intent.categories?.contains(Intent.CATEGORY_HOME) == true) {
+            viewModel.navigateBackToHome()
+        }
+    }
+
+    private fun startAddWidgetFlow(option: WidgetProviderOption) {
+        val manager = viewModel.widgetHostManager
+        val appWidgetId = manager.allocateWidgetId()
+        val bound = manager.bindWidgetIfAllowed(appWidgetId, option.providerInfo.provider)
+        if (bound) {
+            finalizeWidgetAddition(appWidgetId, option)
+        } else {
+            pendingWidgetId = appWidgetId
+            pendingWidgetOption = option
+            val bindIntent = manager.buildBindPermissionIntent(appWidgetId, option.providerInfo.provider)
+            runCatching { bindWidgetLauncher.launch(bindIntent) }.onFailure {
+                manager.deleteWidgetId(appWidgetId)
+                viewModel.showStatus("Unable to request Android widget binding permission")
+            }
+        }
+    }
+
+    private fun finalizeWidgetAddition(appWidgetId: Int, option: WidgetProviderOption) {
+        val info = option.providerInfo
+        if (info.configure != null) {
+            runCatching {
+                viewModel.widgetHostManager.appWidgetHost.startAppWidgetConfigureActivityForResult(
+                    this,
+                    appWidgetId,
+                    0,
+                    REQUEST_CONFIGURE_WIDGET,
+                    null
+                )
+            }
+        }
+        viewModel.persistPlacedWidget(
+            appWidgetId = appWidgetId,
+            provider = info.provider,
+            label = option.label,
+            minHeightDp = info.minHeight.coerceAtLeast(110)
+        )
+    }
+
+    companion object {
+        private const val REQUEST_CONFIGURE_WIDGET = 9042
+    }
+}
+
+@Composable
+private fun MinimalLauncherApp(
+    viewModel: LauncherViewModel,
+    onRequestDefaultHome: () -> Unit,
+    onRequestAddWidget: (WidgetProviderOption) -> Unit
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.statusMessage) {
+        val msg = state.statusMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearStatus()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        val transitionDuration = if (state.preferences.batteryConsciousMode) 0 else 120
+        Crossfade(
+            targetState = state.destination,
+            animationSpec = tween(durationMillis = transitionDuration),
+            label = "launcher_destination"
+        ) { destination ->
+            when (destination) {
+                LauncherDestination.Home -> HomeScreen(
+                    state = state,
+                    widgetHostManager = viewModel.widgetHostManager,
+                    loadIcon = viewModel::loadIcon,
+                    getShortcuts = viewModel::getAppShortcuts,
+                    onLaunchApp = { viewModel.launchApp(it) },
+                    onLaunchShortcut = viewModel::launchShortcut,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onReorderFavorite = viewModel::reorderFavorite,
+                    onRenameApp = viewModel::renameApp,
+                    onSetCustomIcon = viewModel::setCustomIcon,
+                    onTogglePrivateVault = viewModel::togglePrivateVaultApp,
+                    onToggleHidden = viewModel::toggleHidden,
+                    onOpenAppInfo = viewModel::openAppInfo,
+                    onUninstall = viewModel::uninstallApp,
+                    onOpenClock = viewModel::openSystemClock,
+                    onOpenCalendar = viewModel::openSystemCalendar,
+                    onUpdatePreferences = viewModel::updatePreferences,
+                    onGesture = viewModel::handleHomeGesture,
+                    onNavigate = viewModel::navigateTo,
+                    onRequestSetDefaultLauncher = onRequestDefaultHome,
+                    onDismissQuickCustomize = { viewModel.openQuickCustomize(false) }
+                )
+
+                is LauncherDestination.AppDrawer -> AppDrawerScreen(
+                    state = state,
+                    initialLetter = destination.initialLetter,
+                    loadIcon = viewModel::loadIcon,
+                    getShortcuts = viewModel::getAppShortcuts,
+                    onBack = viewModel::navigateBackToHome,
+                    onOpenSearch = { viewModel.navigateTo(LauncherDestination.Search) },
+                    onOpenPrivateVault = { viewModel.navigateTo(LauncherDestination.PrivateVault) },
+                    onLaunchApp = { viewModel.launchApp(it) },
+                    onLaunchShortcut = viewModel::launchShortcut,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onReorderFavorite = viewModel::reorderFavorite,
+                    onRenameApp = viewModel::renameApp,
+                    onSetCustomIcon = viewModel::setCustomIcon,
+                    onTogglePrivateVault = viewModel::togglePrivateVaultApp,
+                    onToggleHidden = viewModel::toggleHidden,
+                    onOpenAppInfo = viewModel::openAppInfo,
+                    onUninstall = viewModel::uninstallApp
+                )
+
+                LauncherDestination.Search -> SearchOverlayScreen(
+                    state = state,
+                    loadIcon = viewModel::loadIcon,
+                    getShortcuts = viewModel::getAppShortcuts,
+                    onQueryChange = viewModel::updateSearchQuery,
+                    onBack = viewModel::navigateBackToHome,
+                    onLaunchApp = { app, query -> viewModel.launchApp(app, query) },
+                    onLaunchShortcut = viewModel::launchShortcut,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onRenameApp = viewModel::renameApp,
+                    onSetCustomIcon = viewModel::setCustomIcon,
+                    onTogglePrivateVault = viewModel::togglePrivateVaultApp,
+                    onToggleHidden = viewModel::toggleHidden,
+                    onOpenPrivateVault = { viewModel.navigateTo(LauncherDestination.PrivateVault) },
+                    onOpenAppInfo = viewModel::openAppInfo,
+                    onUninstall = viewModel::uninstallApp,
+                    onClearHistory = viewModel::clearSearchHistory
+                )
+
+                LauncherDestination.PrivateVault -> PrivateVaultScreen(
+                    state = state,
+                    loadIcon = viewModel::loadIcon,
+                    getShortcuts = viewModel::getAppShortcuts,
+                    onBack = viewModel::navigateBackToHome,
+                    onUnlockSuccess = { viewModel.setPrivateVaultUnlocked(true) },
+                    onLockNow = { lockSystem -> viewModel.lockPrivateVault(lockSystem) },
+                    onLaunchApp = { viewModel.launchApp(it) },
+                    onLaunchShortcut = viewModel::launchShortcut,
+                    onToggleVaultApp = viewModel::togglePrivateVaultApp,
+                    onRenameApp = viewModel::renameApp,
+                    onSetCustomIcon = viewModel::setCustomIcon,
+                    onOpenAppInfo = viewModel::openAppInfo,
+                    onUninstall = viewModel::uninstallApp,
+                    onRequestSystemPrivateSpaceLock = viewModel::requestSystemPrivateSpaceLock,
+                    onOpenSystemPrivateSpaceSettings = viewModel::openSystemPrivateSpaceSettings,
+                    onUpdatePreferences = viewModel::updatePreferences
+                )
+
+                LauncherDestination.ChargingStudio -> ChargingStudioScreen(
+                    telemetry = state.battery,
+                    preferences = state.preferences,
+                    onUpdatePreferences = viewModel::updatePreferences,
+                    onBack = viewModel::navigateBackToHome,
+                    surgeTriggerId = state.chargingSurgeId,
+                    onTriggerSurgePreview = viewModel::triggerChargingEffectPreview
+                )
+
+                LauncherDestination.LockScreenCompanion -> LockScreenCompanionScreen(
+                    preferences = state.preferences,
+                    battery = state.battery,
+                    activeNotificationCount = state.activeNotifications.size,
+                    onUpdatePreferences = viewModel::updatePreferences,
+                    onShowMessage = viewModel::showStatus,
+                    onBack = viewModel::navigateBackToHome
+                )
+
+                LauncherDestination.NotificationHub -> NotificationHubScreen(
+                    state = state,
+                    onUpdatePreferences = viewModel::updatePreferences,
+                    onClearHistory = viewModel::clearNotificationHistory,
+                    onBack = viewModel::navigateBackToHome
+                )
+
+                LauncherDestination.WidgetManager -> WidgetManagerScreen(
+                    state = state,
+                    onRequestAddWidget = onRequestAddWidget,
+                    onResizeWidget = viewModel::resizeWidget,
+                    onMoveWidget = viewModel::moveWidget,
+                    onRemoveWidget = viewModel::removeWidget,
+                    onUpdatePreferences = viewModel::updatePreferences,
+                    onBack = viewModel::navigateBackToHome
+                )
+
+                LauncherDestination.Settings -> SettingsDashboardScreen(
+                    state = state,
+                    cacheStatsProvider = viewModel::getIconCacheStats,
+                    onUpdatePreferences = viewModel::updatePreferences,
+                    onNavigateDestination = viewModel::navigateTo,
+                    onRequestSetDefaultLauncher = onRequestDefaultHome,
+                    onUnhideApp = viewModel::toggleHidden,
+                    onRefreshApps = viewModel::refreshApps,
+                    onClearIconCache = viewModel::clearIconCache,
+                    onClearSearchHistory = viewModel::clearSearchHistory,
+                    onClearNotificationHistory = viewModel::clearNotificationHistory,
+                    onExportBackup = viewModel::exportBackupJson,
+                    onImportBackup = viewModel::importBackupJson,
+                    onResetAll = viewModel::resetAllPreferences,
+                    onShowMessage = viewModel::showStatus,
+                    onBack = viewModel::navigateBackToHome
+                )
+            }
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
+        ) { data ->
+            Snackbar(
+                snackbarData = data,
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}

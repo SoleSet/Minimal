@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">Minimal</string>
+    <string name="notification_listener_label">Minimal Notification Companion</string>
+    <string name="widget_clock_battery_label">Minimal Clock &amp; Battery</string>
+    <string name="widget_clock_battery_description">Pure monochrome clock, date, and live battery percentage.</string>
+    <string name="charging_channel_name">Charging Studio</string>
+    <string name="charging_channel_description">Optional notification shown when a charger is connected.</string>
+    <string name="search_placeholder">Search apps</string>
+    <string name="all_apps_title">All Apps</string>
+    <string name="favorites_empty_title">Your calm home screen</string>
+    <string name="favorites_empty_subtitle">Long-press any app in All Apps to pin your essentials here.</string>
+    <string name="default_launcher_banner_title">Set Minimal as Home</string>
+    <string name="default_launcher_banner_subtitle">Enable full launcher navigation, gestures, and app shortcuts.</string>
+    <string name="settings_title">Minimal Settings</string>
+    <string name="charging_studio_title">Charging Studio</string>
+    <string name="lockscreen_companion_title">Lock-Screen &amp; AOD</string>
+    <string name="notification_hub_title">Notifications</string>
+    <string name="widget_manager_title">Widgets</string>
+</resources>

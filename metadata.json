@@ -1,0 +1,6 @@
+{
+  "name": "Minimal",
+  "description": "A privacy-first, AMOLED-optimized Android launcher and personalization ecosystem featuring Niagara-inspired navigation, Charging Studio, AppWidgetHost widgets, and Lock-Screen Companion.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

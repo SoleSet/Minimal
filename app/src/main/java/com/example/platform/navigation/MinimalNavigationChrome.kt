@@ -1,5 +1,8 @@
 package com.example.platform.navigation
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -271,7 +274,7 @@ fun SystemNavigationPickerSection(
                             text = when {
                                 !showMiuiHint -> "System Gestures Active"
                                 effectiveAssistEnabled -> "MINIMAL Edge Gestures Active"
-                                isXiaomi -> "Xiaomi / MIUI / HyperOS Gesture Fix"
+                                isXiaomi -> "Xiaomi MIUI / HyperOS Restriction"
                                 else -> "Enable Full Gesture Navigation"
                             },
                             style = MaterialTheme.typography.titleSmall,
@@ -280,24 +283,15 @@ fun SystemNavigationPickerSection(
                         Text(
                             text = when {
                                 !showMiuiHint -> "Your device is already using native Android Gesture Navigation with MINIMAL."
-                                effectiveAssistEnabled -> "Left/Right edge swipe = Back · Bottom swipe up = Home · Swipe up & hold = Recents."
-                                else -> "Some devices force 3-button mode for third-party launchers. Turn on MINIMAL Navigation Gestures in Accessibility to use full Gestures everywhere, or switch in Android System Navigation."
+                                effectiveAssistEnabled -> "Edge Back & Home/Recents gestures are active. Note: Xiaomi MIUI/HyperOS locks the bottom 3-button bar on all third-party launchers unless hidden via ADB/Shizuku below."
+                                isXiaomi -> "Xiaomi MIUI / HyperOS forcibly locks 3-button navigation on ALL third-party launchers at the OS level. Enable MINIMAL Edge Gestures below for swipe Back/Home/Recents, or use the 1-line ADB/Shizuku command to hide the 3-button bar."
+                                else -> "Your phone is currently in 3-Button mode. Tap System Nav to switch to Android Gestures, or enable MINIMAL Edge Gestures below."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = extended.mutedText
                         )
                     }
                 }
-
-                // Toggle: Hide forced 3-button bar inside MINIMAL
-                NavToggleRow(
-                    title = "Hide 3-button bar inside launcher",
-                    subtitle = "Reclaims full edge-to-edge screen with a minimal gesture pill",
-                    checked = prefs.hideSystemNavBarInGestureMode,
-                    onCheckedChange = { v ->
-                        onUpdatePreferences { it.copy(hideSystemNavBarInGestureMode = v) }
-                    }
-                )
 
                 // Toggle: System-wide Edge Gestures via Navigation Assist
                 NavToggleRow(
@@ -312,6 +306,57 @@ fun SystemNavigationPickerSection(
                         onUpdatePreferences { it.copy(enableSystemWideEdgeGestures = v) }
                     }
                 )
+
+                // Toggle: Hide forced 3-button bar inside MINIMAL (Opt-in experimental)
+                NavToggleRow(
+                    title = "Hide 3-button bar inside launcher (Experimental)",
+                    subtitle = "Supported on AOSP/Samsung/OnePlus; some MIUI/HyperOS builds keep system buttons visible",
+                    checked = prefs.hideSystemNavBarInGestureMode,
+                    onCheckedChange = { v ->
+                        onUpdatePreferences { it.copy(hideSystemNavBarInGestureMode = v) }
+                    }
+                )
+
+                if (showMiuiHint) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                            .border(0.5.dp, extended.hairline, RoundedCornerShape(12.dp))
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = "HIDE MIUI / HYPEROS 3-BUTTON BAR (ADB / SHIZUKU)",
+                            fontFamily = extended.monoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = extended.signalAccent
+                        )
+                        Text(
+                            text = "adb shell settings put global force_fsg_nav_bar 1",
+                            fontFamily = extended.monoFontFamily,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(
+                                    ClipData.newPlainText(
+                                        "MIUI Hide 3-Button Command",
+                                        "adb shell settings put global force_fsg_nav_bar 1"
+                                    )
+                                )
+                                onShowMessage("Copied ADB command (use 0 instead of 1 to restore buttons)")
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().height(42.dp)
+                        ) {
+                            Text("Copy Hide-Buttons Command")
+                        }
+                    }
+                }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),

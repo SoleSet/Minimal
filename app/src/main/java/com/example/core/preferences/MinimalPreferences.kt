@@ -151,7 +151,7 @@ data class MinimalPreferences(
     // 5. Gestures & System Navigation
     val navigationMode: NavigationBarPreference = NavigationBarPreference.GESTURES,
     val mirrorNavButtons: Boolean = false,
-    val hideSystemNavBarInGestureMode: Boolean = true,
+    val hideSystemNavBarInGestureMode: Boolean = false,
     val enableSystemWideEdgeGestures: Boolean = true,
     val swipeUpAction: GestureAction = GestureAction.OPEN_APP_DRAWER,
     val swipeDownAction: GestureAction = GestureAction.OPEN_SEARCH,

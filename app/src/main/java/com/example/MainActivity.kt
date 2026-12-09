@@ -22,7 +22,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +37,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -456,11 +461,20 @@ private fun MinimalLauncherApp(
             }
         }
 
-        // When MINIMAL hides an OEM-forced 3-button bar in Gestures mode (e.g., Xiaomi MIUI/HyperOS),
-        // render a sleek bottom gesture pill for smooth Home / App Drawer / Recents swipes.
+        // Only render MINIMAL's bottom gesture pill when the system 3-button bar is GENUINELY hidden
+        // (zero nav-bar bottom inset & system nav bar reported hidden). This guarantees the pill NEVER
+        // collides with Xiaomi MIUI / HyperOS forced 3-button navigation icons.
         val context = androidx.compose.ui.platform.LocalContext.current
+        val density = LocalDensity.current
+        val hostView = LocalView.current
+        val navBarBottomInsetPx = WindowInsets.navigationBars.getBottom(density)
+        val systemNavActuallyVisible = ViewCompat.getRootWindowInsets(hostView)
+            ?.isVisible(WindowInsetsCompat.Type.navigationBars())
+            ?: (navBarBottomInsetPx > 0)
         val showMinimalPill = state.preferences.navigationMode == NavigationBarPreference.GESTURES &&
             state.preferences.hideSystemNavBarInGestureMode &&
+            !systemNavActuallyVisible &&
+            navBarBottomInsetPx == 0 &&
             SystemNavigationHelper.detectOsNavigationMode(context) != OsNavigationMode.GESTURES
         if (showMinimalPill) {
             MinimalGesturePillBar(
